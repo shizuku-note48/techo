@@ -283,7 +283,7 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
 
 <script>
 'use strict';
-const VERSION = '第9版（手書き・写真・印鑑）';
+const VERSION = '第9.1版（撮影ボタン）';
 const FORMAT = 7;                           // バックアップのファイルの形
 const BACKUP_DAYS = 7;                      // 何日たったらバックアップを知らせるか
 const TABS = {
@@ -1107,9 +1107,9 @@ async function addPics(key,files,ensure){
   render(); toast(full?'空き容量が足りません。'+ok+'枚だけ入れました':ok===files.length?'写真を'+ok+'枚入れました':ok+'枚入れました。'+(files.length-ok)+'枚は読めませんでした');
 }
 function attView(key,ensure){
-  const all=atts(key), pick=h('input',{type:'file',accept:'image/*',multiple:true,hidden:true,onchange:e=>{ const fs=[...e.target.files]; e.target.value=''; addPics(key,fs,ensure); }}), keep=new Set(all.map(a=>memoId(a.key)));
+  const all=atts(key), file=more=>h('input',{type:'file',accept:'image/*',hidden:true,...more,onchange:e=>{ const fs=[...e.target.files]; e.target.value=''; addPics(key,fs,ensure); }}), pick=file({multiple:true}), cam=file({capture:'environment'}), keep=new Set(all.map(a=>memoId(a.key)));
   for(const [id,u] of urls) if(!keep.has(id)){ URL.revokeObjectURL(u); urls.delete(id); }
-  return h('fieldset',{class:'fs'},h('legend',{},'手書き・写真'),pick,h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:10px'},btn('＋ 手書き',()=>{ ensure(); openInk(K('ink')+newId(),memoId(key)); }),btn('＋ 写真',()=>pick.click())),
+  return h('fieldset',{class:'fs'},h('legend',{},'手書き・写真'),pick,cam,h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:10px'},btn('＋ 手書き',()=>{ ensure(); openInk(K('ink')+newId(),memoId(key)); }),btn('＋ 撮影',()=>cam.click()),btn('＋ 写真',()=>pick.click())),
     all.length?h('div',{class:'atts'},all.map((a,i)=>{ const pic=/:pic:/.test(a.key), b=h('button',{type:'button',class:'att','aria-label':(pic?'写真':'手書き')+(i+1)+'を開く',onclick:()=>pic?openPic(a):openInk(a.key,a.of)});
       if(!pic){ const c=h('canvas',{}); c.width=360; c.height=Math.round(360*a.h/INK_W); inkDraw(c,a.s); b.append(c); }
       else imgUrl(memoId(a.key)).then(u=>b.append(u?h('img',{src:u,alt:''}):h('span',{class:'sub'},'この端末に写真がありません'))).catch(()=>b.append(h('span',{class:'sub'},'写真を読めませんでした')));
