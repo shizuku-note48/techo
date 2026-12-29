@@ -1,7 +1,7 @@
 // 電波がなくても手帳を開けるようにする部品。
 // 手帳の画面だけを端末に置いておく（書いた記録はここでは扱わない）。
-const CACHE = 'techo-cache-5';
-const FILES = ['./index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
+const CACHE = 'techo-cache-6';
+const FILES = ['./index.html', './manifest.webmanifest', './icon-180.png?v=6', './icon-192.png?v=6', './icon-512.png?v=6'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
