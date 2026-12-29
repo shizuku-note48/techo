@@ -215,6 +215,7 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
 /* 手書き・写真 */
 .atts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-bottom:12px}
 .att{border:1px solid var(--line);background:var(--cell);border-radius:6px;padding:4px;height:130px;display:flex;align-items:center;justify-content:center;overflow:hidden;min-width:0}
+.stage canvas:not(.paper),.stage video{max-width:100%;max-height:100%;object-fit:contain}
 .att canvas,.att img{max-width:100%;max-height:100%;display:block;object-fit:contain}
 #full{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border:0!important;border-radius:0!important;margin:0;overflow:hidden;background:var(--desk);
   padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left))}
@@ -222,6 +223,8 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
 .tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:none}.tools .btn{padding:0 10px}
 .say{margin:0;flex:none;height:1.6em;line-height:1.6;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}.stage img{max-width:100%;max-height:100%;object-fit:contain}
+.stage.pan{align-items:flex-start;justify-content:flex-start}.stage.pan .paper{margin:auto}
+.pdfatt{min-width:0;display:flex;flex-direction:column;gap:4px}.pdfatt .sub{overflow-wrap:anywhere}
 .paper{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:crosshair;box-shadow:0 0 0 1px var(--ctl);flex:none}
 .dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid #fff;margin-right:5px;vertical-align:-1px}
 #print{display:none}
@@ -283,8 +286,8 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
 
 <script>
 'use strict';
-const VERSION = '第9.1版（撮影ボタン）';
-const FORMAT = 7;                           // バックアップのファイルの形
+const VERSION = '第10版（PDFに書き込み）';
+const FORMAT = 9;                           // バックアップのファイルの形
 const BACKUP_DAYS = 7;                      // 何日たったらバックアップを知らせるか
 const TABS = {
   month:{name:'月間カレンダー'}, week:{name:'週間プラン'}, day:{name:'デイリー'},
@@ -1107,22 +1110,96 @@ async function addPics(key,files,ensure){
   render(); toast(full?'空き容量が足りません。'+ok+'枚だけ入れました':ok===files.length?'写真を'+ok+'枚入れました':ok+'枚入れました。'+(files.length-ok)+'枚は読めませんでした');
 }
 function attView(key,ensure){
-  const all=atts(key), file=more=>h('input',{type:'file',accept:'image/*',hidden:true,...more,onchange:e=>{ const fs=[...e.target.files]; e.target.value=''; addPics(key,fs,ensure); }}), pick=file({multiple:true}), cam=file({capture:'environment'}), keep=new Set(all.map(a=>memoId(a.key)));
+  const all=atts(key), file=more=>h('input',{type:'file',accept:'image/*',hidden:true,...more,onchange:e=>{ const fs=[...e.target.files]; e.target.value=''; addPics(key,fs,ensure); }}), pick=file({multiple:true}), cam=file({capture:'environment'}), pdf=h('input',{type:'file',accept:'application/pdf,.pdf',hidden:true,onchange:e=>{ const f=e.target.files[0]; e.target.value=''; if(f) addPdf(key,f,ensure); }}), keep=new Set(all.map(a=>memoId(a.key)));
   for(const [id,u] of urls) if(!keep.has(id)){ URL.revokeObjectURL(u); urls.delete(id); }
-  return h('fieldset',{class:'fs'},h('legend',{},'手書き・写真'),pick,cam,h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:10px'},btn('＋ 手書き',()=>{ ensure(); openInk(K('ink')+newId(),memoId(key)); }),btn('＋ 撮影',()=>cam.click()),btn('＋ 写真',()=>pick.click())),
-    all.length?h('div',{class:'atts'},all.map((a,i)=>{ const pic=/:pic:/.test(a.key), b=h('button',{type:'button',class:'att','aria-label':(pic?'写真':'手書き')+(i+1)+'を開く',onclick:()=>pic?openPic(a):openInk(a.key,a.of)});
+  return h('fieldset',{class:'fs'},h('legend',{},'手書き・写真'),pick,cam,pdf,h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:10px'},btn('＋ 手書き',()=>{ ensure(); openInk(K('ink')+newId(),memoId(key)); }),btn('＋ 撮影',()=>openCam(fs=>addPics(key,fs,ensure),()=>cam.click())),btn('＋ 写真',()=>pick.click()),btn('＋ PDF',()=>pdf.click())),
+    all.length?h('div',{class:'atts'},all.filter(a=>!a.pid||pagesOf(a.key)[0].key===a.key).map((a,i)=>{ const pic=/:pic:/.test(a.key), b=h('button',{type:'button',class:'att','aria-label':(a.pid?'PDF':pic?'写真':'手書き')+(i+1)+'を開く',onclick:()=>pic?openPic(a):openInk(a.key,a.of)});
       if(!pic){ const c=h('canvas',{}); c.width=360; c.height=Math.round(360*a.h/INK_W); inkDraw(c,a.s); b.append(c); }
+      else if(a.s?.length) picImg(a).then(i=>{ if(!i){ b.append(h('span',{class:'sub'},'この端末に写真がありません')); return; } const c=h('canvas',{}); c.width=360; c.height=Math.max(1,Math.round(360*i.naturalHeight/i.naturalWidth)); inkDraw(c,a.s,i); b.append(c); }).catch(()=>b.append(h('span',{class:'sub'},'写真を読めませんでした')));
       else imgUrl(memoId(a.key)).then(u=>b.append(u?h('img',{src:u,alt:''}):h('span',{class:'sub'},'この端末に写真がありません'))).catch(()=>b.append(h('span',{class:'sub'},'写真を読めませんでした')));
-      return b; })):null);
+      return a.pid?h('div',{class:'pdfatt'},b,h('span',{class:'sub'},a.doc+'（'+pagesOf(a.key).length+'ページ）')):b; })):null);
 }
+async function picImg(a){ const u=await imgUrl(memoId(a.key)); if(!u) return null; const i=new Image(); i.src=u; await i.decode(); return i; }
 function openPic(a){
-  const d=$('#full'), box=h('div',{class:'stage'}); d.onclose=null;
-  imgUrl(memoId(a.key)).then(u=>box.append(u?h('img',{src:u,alt:'写真'}):h('p',{},'この端末には、写真が入っていません。もう1台で「写真も全部」を書き出し、そのファイルを「合わせる」と出ます。'))).catch(()=>box.append(h('p',{},'写真を読めませんでした')));
-  d.replaceChildren(h('div',{class:'tools'},btn('削除',()=>{ d.close(); remove(a.key,'写真'); },'del'),h('span',{style:'flex:1'}),btn('閉じる',()=>d.close(),'main')),box); d.showModal();
+  const d=$('#full'), box=h('div',{class:'stage'},h('p',{class:'sub'},'開いています…')), more=pagesOf(a.key).length>1; d.onclose=()=>{ d.onclose=null; render(); };
+  d.replaceChildren(h('div',{class:'tools'},h('span',{style:'flex:1'}),btn(more?'このページを削除':'削除',()=>{ d.close(); remove(a.key,'写真'); },'del'),btn('閉じる',()=>d.close())),box); if(!d.open) d.showModal();
+  picImg(a).then(i=>{ if(!box.isConnected||!d.open) return; if(i) openInk(a.key,a.of,i); else box.replaceChildren(h('p',{},'この端末には、写真が入っていません。もう1台で「写真も全部」を書き出し、そのファイルを「合わせる」と出ます。')); }).catch(()=>box.replaceChildren(h('p',{},'写真を読めませんでした')));
+}
+const pagesOf = key => { const r=MEM.get(key), m=key.split(':')[0]; return r?.pid?list(m+':pic:').filter(p=>p.pid===r.pid&&p.of===r.of).sort((a,b)=>a.at-b.at||a.key.localeCompare(b.key)):[{...r,key}]; };
+
+/* ---------- PDF（ページを絵にしてメモに入れる・書き込んだ物を PDF にして出す） ---------- */
+const PDF_MAX = 20, PDF_PX = 2800;
+let pdfLib=null;
+const loadPdf = () => pdfLib||=new Promise((ok,ng)=>{ const s=h('script',{src:'pdf.min.js'}), bad=()=>{ s.remove(); pdfLib=null; ng(Object.assign(Error(),{name:'NoLib'})); }; s.onerror=bad; s.onload=()=>{ if(!window.pdfjsLib) return bad(); pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js'; ok(pdfjsLib); }; document.head.append(s); });
+function pageNos(text,n){ // 「1-3,5」→ [1,2,3,5]。おかしければ null
+  const out=new Set(); for(const p of text.normalize('NFKC').replace(/\s/g,'').split(/[,、]/)){ if(!p) continue; const m=/^(\d{1,4})(?:[-~〜ー](\d{1,4}))?$/.exec(p); if(!m) return null; const a=+m[1], b=+(m[2]||m[1]); if(a<1||b>n||a>b) return null; for(let i=a;i<=b;i++) out.add(i); }
+  return out.size?[...out].sort((a,b)=>a-b):null;
+}
+async function addPdf(key,file,ensure){
+  const d=$('#dlg'), say=h('p',{role:'status'},'PDFを読んでいます…'), mode=key.split(':')[0]; let stop=false, doc=null, busy=false;
+  const show=(...x)=>{ d.replaceChildren(h('h2',{},'PDFを入れる'),...x); if(!d.open) d.showModal(); }, bad=t=>{ if(!stop) show(h('p',{},t),h('div',{class:'acts'},btn('閉じる',()=>d.close(),'main'))); };
+  d.addEventListener('close',()=>{ stop=true; if(!busy) doc?.destroy(); },{once:true}); show(say,h('div',{class:'acts'},btn('やめる',()=>d.close())));
+  let lib; try{ lib=await loadPdf(); doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise; }
+  catch(e){ bad(e?.name==='PasswordException'?'鍵のかかったPDFは開けません。鍵を外した物を選んでください。':e?.name==='NoLib'?'PDFを読む部品がありません。電波のある所で手帳を開き直してから、もう一度お試しください。':'このPDFは読めませんでした。（'+(e?.name||'')+'）'); return; }
+  if(stop){ doc.destroy(); return; }
+  const n=doc.numPages, title=file.name.replace(/\.pdf$/i,'').slice(0,80)||'PDF';
+  const go=async nos=>{
+    busy=true; const recs=[], pid=newId(), at=Date.now(); let lost=0; show(say,h('div',{class:'acts'},btn('やめる',()=>d.close())));
+    try{ for(const no of nos){ if(stop) return; say.textContent=(recs.length+1)+' / '+nos.length+' ページ目を入れています…';
+        const pg=await doc.getPage(no), v1=pg.getViewport({scale:1}), v=pg.getViewport({scale:Math.min(8,PDF_PX/Math.max(v1.width,v1.height))}), c=document.createElement('canvas'); c.width=Math.round(v.width); c.height=Math.round(v.height);
+        await pg.render({canvasContext:c.getContext('2d',{alpha:false}),viewport:v,background:'#ffffff'}).promise;
+        const ol=await pg.getOperatorList(); if(ol.fnArray.some((f,i)=>f===lib.OPS.setFont&&pg.commonObjs.has(ol.argsArray[i][0])&&typeof pg.commonObjs.get(ol.argsArray[i][0])==='string')) lost++; // 字の形を読めなかったページ
+        const b=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.82)), w=c.width, hh=c.height; c.width=c.height=0; pg.cleanup(); if(!b) throw 0;
+        const buf=await b.arrayBuffer(), id=newId(); await putImg(id,buf); recs.push([id,{of:memoId(key),at:at+recs.length,w,h:hh,size:buf.byteLength,pid,doc:title,no,pw:Math.round(v1.width*100)/100,ph:Math.round(v1.height*100)/100}]); }
+      if(stop) return; ensure(); for(const [id,r] of recs) put(mode+':pic:'+id,r); d.close(); render();
+      toast('PDFを'+recs.length+'ページ入れました'+(lost?'。'+lost+'ページは字が抜けているかもしれません。元のPDFと見比べてください':''));
+    }catch(e){ bad(e?.name==='QuotaExceededError'?'空き容量が足りないため、入れませんでした。':'途中で読めなくなったため、入れませんでした。'); }
+    finally{ doc.destroy(); }
+  };
+  if(n===1) return go([1]);
+  const inp=h('input',{type:'text',value:'1-'+Math.min(n,PDF_MAX),autocomplete:'off'}), err=h('p',{class:'sun',role:'alert'});
+  show(h('form',{onsubmit:e=>{ e.preventDefault(); const nos=pageNos(inp.value,n); if(!nos){ err.textContent='1から'+n+'までのページを、「1-3,5」のように入れてください。'; return; } if(nos.length>PDF_MAX){ err.textContent='1回に入れられるのは'+PDF_MAX+'ページまでです。'; return; } go(nos); }},
+    h('p',{},title+'（全部で'+n+'ページ）'),field('入れるページ（例：1-3,5　1回に'+PDF_MAX+'ページまで）',inp),err,h('div',{class:'acts'},btn('やめる',()=>d.close()),h('button',{class:'btn main'},'入れる'))));
+}
+function makePdf(ps){ // 1ページに絵を1枚ずつ置いた PDF
+  const enc=new TextEncoder(), parts=[], off=[]; let len=0; const add=x=>{ const b=typeof x==='string'?enc.encode(x):x; parts.push(b); len+=b.length; }, obj=(i,...x)=>{ off[i]=len; add(i+' 0 obj\n'); x.forEach(add); add('\nendobj\n'); };
+  add('%PDF-1.4\n%\u00e2\u00e3\n'); obj(1,'<</Type/Catalog/Pages 2 0 R>>'); obj(2,'<</Type/Pages/Count '+ps.length+'/Kids['+ps.map((_,i)=>(3+i*3)+' 0 R').join(' ')+']>>');
+  ps.forEach((p,i)=>{ const o=3+i*3, s='q '+p.pw+' 0 0 '+p.ph+' 0 0 cm /I Do Q';
+    obj(o,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 '+p.pw+' '+p.ph+']/Resources<</XObject<</I '+(o+2)+' 0 R>>>>/Contents '+(o+1)+' 0 R>>'); obj(o+1,'<</Length '+s.length+'>>stream\n'+s+'\nendstream');
+    obj(o+2,'<</Type/XObject/Subtype/Image/Width '+p.w+'/Height '+p.h+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+p.buf.length+'>>stream\n',p.buf,'\nendstream'); });
+  const x=len, n=3+ps.length*3; add('xref\n0 '+n+'\n0000000000 65535 f \n'+off.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer<</Size '+n+'/Root 1 0 R>>\nstartxref\n'+x+'\n%%EOF'); return new Blob(parts,{type:'application/pdf'});
+}
+async function outPdf(ps){
+  const d=$('#dlg'), say=h('p',{role:'status'}), show=(...x)=>{ d.replaceChildren(h('h2',{},'PDFで書き出す'),...x); if(!d.open) d.showModal(); }, out=[]; show(say,h('div',{class:'acts'},btn('やめる',()=>d.close())));
+  try{ for(const a of ps){ if(!d.open) return; say.textContent=(out.length+1)+' / '+ps.length+' ページ目を準備しています…'; const i=await picImg(a); if(!i){ show(h('p',{},'この端末に絵が入っていないページがあるため、書き出せません。'),h('div',{class:'acts'},btn('閉じる',()=>d.close(),'main'))); return; }
+      const w=i.naturalWidth, hh=i.naturalHeight; let buf; if(a.s?.length){ const c=document.createElement('canvas'); c.width=w; c.height=hh; inkDraw(c,a.s,i); const b=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.88)); c.width=c.height=0; buf=await b.arrayBuffer(); } else buf=await getImg(memoId(a.key));
+      const r=842/Math.max(w,hh); out.push({buf:new Uint8Array(buf),w,h:hh,pw:a.pw||+(w*r).toFixed(2),ph:a.ph||+(hh*r).toFixed(2)}); }
+    if(!d.open) return; const name=(ps[0].doc||'手帳の写真_'+today()).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'_書き込み.pdf', file=new File([makePdf(out)],name,{type:'application/pdf'});
+    show(h('p',{},name+'（'+ps.length+'ページ・'+mb(file.size)+'）'),h('p',{class:'sub'},'鍵はかかりません。送る相手と保存先に気をつけてください。'),h('div',{class:'acts'},btn('やめる',()=>d.close()),btn('保存する',async()=>{ if(await saveFile(file)) show(h('p',{},'書き出しました。保存先にファイルがあるか確認してください。'),h('div',{class:'acts'},btn('閉じる',()=>d.close(),'main'))); },'main')));
+  }catch(e){ if(d.open) show(h('p',{},'書き出せませんでした。もう一度お試しください。'),h('div',{class:'acts'},btn('閉じる',()=>d.close(),'main'))); }
+}
+/* ---------- 撮影（手帳の中でカメラを映す。だめなときだけ、カメラのアプリを呼ぶ） ---------- */
+function openCam(send,other){
+  const d=$('#full'), box=h('div',{class:'stage'}), bar=h('div',{class:'tools'}), say=h('p',{class:'sub say',role:'status'},'カメラの準備をしています…'); let st=null, open=true;
+  const stop=()=>{ st?.getTracks().forEach(t=>t.stop()); st=null; }, gap=()=>h('span',{style:'flex:1'}), end=()=>btn('閉じる',()=>d.close());
+  const fail=e=>{ stop(); say.textContent=''; const no=e?.name==='NotAllowedError'||e?.name==='SecurityError';
+    box.replaceChildren(h('div',{style:'max-width:34em'},h('p',{},no?'カメラを使う許可がありません。端末の「設定」→「アプリ」で、この手帳（または Chrome）の「権限」→「カメラ」を許可してください。':'カメラを映せませんでした。ほかのアプリがカメラを使っていれば、閉じてからもう一度お試しください。'),h('p',{},'上の「カメラのアプリで撮る」か、先に撮っておいて「＋ 写真」で選ぶこともできます。'),h('p',{class:'sub'},'（'+(e?.name||'カメラなし')+'）')));
+    bar.replaceChildren(btn('もう一度',start,'main'),btn('カメラのアプリで撮る',()=>{ d.close(); other(); }),gap(),end()); };
+  async function start(){
+    stop(); say.textContent='カメラの準備をしています…'; box.replaceChildren(); bar.replaceChildren(gap(),end());
+    try{ const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}}}); if(!open){ s.getTracks().forEach(t=>t.stop()); return; } st=s;
+      const v=h('video',{playsinline:true,autoplay:true,muted:true}); v.muted=true; v.srcObject=s; box.replaceChildren(v); await v.play(); if(!open) return; say.textContent='';
+      bar.replaceChildren(btn('撮る',()=>{ if(!v.videoWidth) return; const c=h('canvas',{}); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d').drawImage(v,0,0); stop(); box.replaceChildren(c);
+        const ok=btn('この写真を使う',()=>{ ok.disabled=true; c.toBlob(b=>{ d.close(); if(b) send([b]); else toast('写真にできませんでした'); },'image/jpeg',.92); },'main'); bar.replaceChildren(ok,btn('撮り直す',start),gap(),end()); },'main'),gap(),end());
+    }catch(e){ if(open) fail(e); }
+  }
+  const hide=()=>{ if(document.hidden&&st){ stop(); fail({name:'画面を離れました'}); } }; document.addEventListener('visibilitychange',hide);
+  d.onclose=()=>{ d.onclose=null; open=false; stop(); document.removeEventListener('visibilitychange',hide); };
+  d.replaceChildren(bar,say,box); d.showModal(); start();
 }
 
 /* ---------- 手書き（線の点を残す。横を2000として、縦は紙の形で変わる） ---------- */
-const INK_W = 2000, INKS = [['黒','#1d2530'],['赤','#c0392b'],['青','#1f5fa8']], PENS = [['細い',6],['太い',16]];
+const INK_W = 2000, INKS = [['黒','#1d2530'],['赤','#c0392b'],['青','#1f5fa8'],['白','#ffffff']], PENS = [['細い',6],['太い',16],['極太',44]];
 const strokeOf = s => { const n=s.split(',').map(Number); return {c:n[0],w:n[1],p:n.slice(2)}; };
 function inkLine(x,k,{c,w,p}){
   x.strokeStyle=x.fillStyle=(INKS[c]||INKS[0])[1]; x.lineWidth=Math.max(w*k,.7); x.lineCap=x.lineJoin='round'; x.beginPath();
@@ -1130,46 +1207,61 @@ function inkLine(x,k,{c,w,p}){
   x.moveTo(p[0]*k,p[1]*k); for(let i=2;i<p.length-2;i+=2) x.quadraticCurveTo(p[i]*k,p[i+1]*k,(p[i]+p[i+2])/2*k,(p[i+1]+p[i+3])/2*k);
   x.lineTo(p[p.length-2]*k,p[p.length-1]*k); x.stroke();
 }
-function inkDraw(c,ss){ // 紙はいつも白
-  const x=c.getContext('2d'), k=c.width/INK_W; x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.strokeStyle='#dfe5ec'; x.lineWidth=1; x.beginPath();
+const picSize = i => { const w=Math.min(INK_W,Math.floor(9000*i.naturalWidth/i.naturalHeight)); return [w,Math.round(w*i.naturalHeight/i.naturalWidth)]; }; // 線の点の座標の広さ
+function inkDraw(c,ss,im){ // 紙はいつも白。im があれば、その写真の上に書く
+  const x=c.getContext('2d'), k=c.width/(im?picSize(im)[0]:INK_W); if(im){ x.drawImage(im,0,0,c.width,c.height); for(const s of ss) inkLine(x,k,strokeOf(s)); return; } x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.strokeStyle='#dfe5ec'; x.lineWidth=1; x.beginPath();
   for(let y=100;y*k<c.height;y+=100){ x.moveTo(0,Math.round(y*k)+.5); x.lineTo(c.width,Math.round(y*k)+.5); } x.stroke(); for(const s of ss) inkLine(x,k,strokeOf(s));
 }
 function nearLine(p,x,y,r){ // 線のどこかが (x,y) から r 以内か
   if(p.length<4) return Math.hypot(p[0]-x,p[1]-y)<=r;
   for(let i=0;i<p.length-2;i+=2){ const ax=p[i],ay=p[i+1],bx=p[i+2]-ax,by=p[i+3]-ay,l=bx*bx+by*by,t=l?Math.max(0,Math.min(1,((x-ax)*bx+(y-ay)*by)/l)):0; if(Math.hypot(ax+bx*t-x,ay+by*t-y)<=r) return true; } return false;
 }
-function openInk(key,of){
-  const d=$('#full'), c=h('canvas',{class:'paper','aria-label':'手書きの紙'}), box=h('div',{class:'stage'},c), bar=h('div',{class:'tools'}), say=h('p',{class:'sub say',role:'status'});
-  let rec=MEM.get(key)||{of,at:Date.now(),h:innerHeight>innerWidth?2600:1300,s:[]}, ss=[...rec.s], back=[], col=0, pen=0, rub=false, act=null, gone=false;
-  const save=()=>put(key,{...rec,s:ss}), snap=()=>{ back.push([...ss]); if(back.length>50) back.shift(); };
-  const fit=()=>{ const W=box.clientWidth, H=box.clientHeight, w=Math.min(W,H*INK_W/rec.h), r=Math.min(devicePixelRatio||1,2); c.style.width=w+'px'; c.style.height=w*rec.h/INK_W+'px'; c.width=Math.round(w*r); c.height=Math.round(w*rec.h/INK_W*r); inkDraw(c,ss); };
-  const tool=(t,on,fn,more={})=>h('button',{type:'button',class:'btn'+(on?' main':''),'aria-pressed':String(!!on),onclick:()=>{ fn(); tools(); },...more},t);
-  const tools=()=>bar.replaceChildren(...INKS.map(([n,f],i)=>tool(h('span',{},h('i',{class:'dot',style:'background:'+f}),n),!rub&&col===i,()=>{ col=i; rub=false; })), ...PENS.map(([n],i)=>tool(n,!rub&&pen===i,()=>{ pen=i; rub=false; })),
-    tool('消しゴム',rub,()=>{ rub=!rub; }), btn('1つ戻す',()=>{ if(back.length){ ss=back.pop(); save(); inkDraw(c,ss); tools(); } },'',{disabled:!back.length}), tool('ペンだけで書く',C.pen===true,()=>{ setConf(o=>{o.pen=C.pen!==true},false); say.textContent=''; }), h('span',{style:'flex:1'}),
-    btn('削除',()=>{ gone=true; d.close(); if(MEM.has(key)) remove(key,'手書き'); else render(); },'del'), btn('閉じる',()=>d.close(),'main'));
-  const at=e=>{ const r=c.getBoundingClientRect(); return [Math.round((e.clientX-r.left)/r.width*INK_W),Math.round((e.clientY-r.top)/r.height*rec.h)].map((v,i)=>Math.max(0,Math.min(i?rec.h:INK_W,v))); };
-  const erase=(x,y)=>{ const n=ss.filter(s=>{ const o=strokeOf(s); return !nearLine(o.p,x,y,22+o.w/2); }); if(n.length!==ss.length){ if(!act.cut){ snap(); act.cut=true; } ss=n; inkDraw(c,ss); } };
+const Z_MAX = 6;
+function openInk(key,of,im){ // im：下に置く写真やPDFのページ（元の絵は変えず、線だけを写真の記録の s に残す）。初めは見るだけ
+  const d=$('#full'), c=h('canvas',{class:'paper','aria-label':im?'写真':'手書きの紙'}), box=h('div',{class:'stage pan'},c), bar=h('div',{class:'tools'}), say=h('p',{class:'sub say',role:'status'});
+  const rec=MEM.get(key)||{of,at:Date.now(),h:innerHeight>innerWidth?2600:1300,s:[]}, [PW,PH]=im?picSize(im):[INK_W,rec.h], ps=im?pagesOf(key):[], pos=ps.findIndex(p=>p.key===key);
+  let ss=[...(rec.s||[])], back=[], view=!!im, col=im?1:0, pen=im?1:0, rub=false, act=null, gone=false, z=1, pz=null, lastPen=0; const T=new Map(); // T：画面に触れている指
+  const save=()=>put(key,{...(MEM.get(key)||rec),s:ss}), snap=()=>{ back.push([...ss]); if(back.length>50) back.shift(); };
+  const size=()=>{ const w=Math.min(box.clientWidth,box.clientHeight*PW/PH)*z; c.style.width=w+'px'; c.style.height=w*PH/PW+'px'; return w; };
+  const fit=()=>{ const w=size()*Math.min(devicePixelRatio||1,2); c.width=Math.max(1,Math.round(Math.min(w,Math.sqrt(12e6*PW/PH)))); c.height=Math.max(1,Math.round(c.width*PH/PW)); inkDraw(c,ss,im); };
+  const frac=(x,y)=>{ const r=c.getBoundingClientRect(); return [(x-r.left)/r.width,(y-r.top)/r.height]; }, place=([fx,fy],x,y)=>{ const r=c.getBoundingClientRect(); box.scrollLeft+=r.left+fx*r.width-x; box.scrollTop+=r.top+fy*r.height-y; };
+  const lim=v=>v<1.05?1:Math.min(Z_MAX,v), zoom=k=>{ const r=box.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2, f=frac(x,y); z=lim(z*k); fit(); place(f,x,y); tools(); };
+  const tool=(t,on,fn,more={})=>h('button',{type:'button',class:'btn'+(on?' main':''),'aria-pressed':String(!!on),onclick:()=>{ fn(); tools(); },...more},t), gap=()=>h('span',{style:'flex:1'}), end=()=>btn('閉じる',()=>d.close(),view?'':'main');
+  const zooms=()=>[btn('縮小',()=>zoom(1/1.5),'',{disabled:z<=1}),btn('拡大',()=>zoom(1.5),'',{disabled:z>=Z_MAX})], turn=n=>{ eye.disconnect(); openPic(ps[pos+n]); };
+  const tools=()=>{ c.style.cursor=view?'grab':''; bar.replaceChildren(...(view?[btn('書き込む',()=>{ view=false; T.clear(); tools(); },'main'),...zooms(),...(ps.length>1?[btn('前へ',()=>turn(-1),'',{disabled:pos<=0}),h('span',{},(pos+1)+' / '+ps.length),btn('次へ',()=>turn(1),'',{disabled:pos>=ps.length-1})]:[]),btn('PDFで書き出す',()=>outPdf(pagesOf(key))),gap(),
+      btn(ps.length>1?'このページを削除':'削除',()=>{ gone=true; d.close(); remove(key,ps.length>1?'このページ':'写真'); },'del'),ps.length>1&&btn('全ページを削除',()=>{ gone=true; d.close(); removeMany(ps.map(p=>p.key),'PDFを削除しました'); },'del'),end()]
+    :[...INKS.map(([n,f],i)=>tool(h('span',{},h('i',{class:'dot',style:'background:'+f}),n),!rub&&col===i,()=>{ if(i===3) pen=2; else if(col===3&&pen===2) pen=im?1:0; col=i; rub=false; })), ...PENS.map(([n],i)=>tool(n,!rub&&pen===i,()=>{ pen=i; rub=false; })),
+      tool('消しゴム',rub,()=>{ rub=!rub; }), btn('1つ戻す',()=>{ if(back.length){ ss=back.pop(); save(); inkDraw(c,ss,im); tools(); } },'',{disabled:!back.length}), tool('ペンだけで書く',C.pen===true,()=>{ setConf(o=>{o.pen=C.pen!==true},false); say.textContent=''; }), ...zooms(), gap(),
+      im?btn('全部消す',()=>{ snap(); ss=[]; save(); inkDraw(c,ss,im); tools(); },'del',{disabled:!ss.length}):btn('削除',()=>{ gone=true; d.close(); if(MEM.has(key)) remove(key,'手書き'); else render(); },'del'), im&&btn('書き終わる',()=>{ view=true; rub=false; say.textContent=''; tools(); }), end()]).filter(Boolean)); };
+  const at=e=>{ const [x,y]=frac(e.clientX,e.clientY); return [Math.max(0,Math.min(PW,Math.round(x*PW))),Math.max(0,Math.min(PH,Math.round(y*PH)))]; };
+  const erase=(x,y)=>{ const n=ss.filter(s=>{ const o=strokeOf(s); return !nearLine(o.p,x,y,22/Math.sqrt(z)+o.w/2); }); if(n.length!==ss.length){ if(!act.cut){ snap(); act.cut=true; } ss=n; inkDraw(c,ss,im); } };
+  const two=()=>{ const [p,q]=[...T.values()]; return {d:Math.hypot(p[0]-q[0],p[1]-q[1])||1,x:(p[0]+q[0])/2,y:(p[1]+q[1])/2}; };
   c.onpointerdown=e=>{
-    if(e.button>0) return; e.preventDefault();
-    if(e.pointerType==='pen'&&C.pen===null){ setConf(o=>{o.pen=true},false); say.textContent='手が触れても線が出ないよう、「ペンだけで書く」にしました。'; tools(); }
-    if(e.pointerType==='touch'&&C.pen===true){ say.textContent='指で書くときは「ペンだけで書く」を切ってください。'; return; }
-    if(act){ if(e.pointerType!=='pen'||act.type==='pen') return; inkDraw(c,ss); } // ペンが来たら、先に触れた手の線は捨てる
+    if(e.button>0) return; e.preventDefault(); const touch=e.pointerType==='touch', only=()=>{ if(C.pen===true&&z===1) say.textContent='指で書くときは「ペンだけで書く」を切ってください。'; };
+    if(e.pointerType==='pen'){ lastPen=Date.now(); if(!view){ T.clear(); pz=null; } }
+    if(!view&&e.pointerType==='pen'&&C.pen===null){ setConf(o=>{o.pen=true},false); say.textContent='手が触れても線が出ないよう、「ペンだけで書く」にしました。'; tools(); }
+    if(!view&&touch&&(act?.type==='pen'||Date.now()-lastPen<600)){ only(); return; } // ペンで書いている間の手は、動かすのにも使わない
+    if(view||touch){ T.set(e.pointerId,[e.clientX,e.clientY]); try{ c.setPointerCapture(e.pointerId); }catch(_){}
+      if(T.size===2){ if(act){ if(act.cut) save(); act=null; inkDraw(c,ss,im); } const t=two(); pz={d:t.d,z,f:frac(t.x,t.y)}; return; } // 指2本：広げて拡大
+      if(view||T.size>2) return; if(C.pen===true){ only(); return; } }
+    if(act){ if(e.pointerType!=='pen'||act.type==='pen') return; inkDraw(c,ss,im); } // ペンが来たら、先に触れた手の線は捨てる
     const [x,y]=at(e); act={id:e.pointerId,type:e.pointerType,p:[x,y],rub,cut:false}; try{ c.setPointerCapture(e.pointerId); }catch(_){}
-    if(rub) erase(x,y); else inkLine(c.getContext('2d'),c.width/INK_W,{c:col,w:PENS[pen][1],p:[x,y]});
+    if(rub) erase(x,y); else inkLine(c.getContext('2d'),c.width/PW,{c:col,w:PENS[pen][1],p:[x,y]});
   };
   c.onpointermove=e=>{
+    if(e.pointerType==='pen') lastPen=Date.now(); const o=T.get(e.pointerId);
+    if(o){ T.set(e.pointerId,[e.clientX,e.clientY]); if(pz&&T.size>1){ const t=two(); z=lim(pz.z*t.d/pz.d); size(); place(pz.f,t.x,t.y); return; } if(!act){ box.scrollLeft-=e.clientX-o[0]; box.scrollTop-=e.clientY-o[1]; return; } }
     if(!act||e.pointerId!==act.id) return; const es=e.getCoalescedEvents?.()||[];
-    for(const q of es.length?es:[e]){ const [x,y]=at(q), n=act.p.length, a=act.p[n-2], b=act.p[n-1]; if(act.rub){ const m=Math.max(1,Math.ceil(Math.hypot(x-a,y-b)/15)); for(let i=1;i<=m;i++) erase(a+(x-a)*i/m,b+(y-b)*i/m); act.p=[x,y]; continue; } if(Math.hypot(x-a,y-b)<4) continue;
-      act.p.push(x,y); const g=c.getContext('2d'), k=c.width/INK_W; g.strokeStyle=INKS[col][1]; g.lineWidth=Math.max(PENS[pen][1]*k,.7); g.lineCap='round'; g.beginPath(); g.moveTo(a*k,b*k); g.lineTo(x*k,y*k); g.stroke(); }
+    for(const q of es.length?es:[e]){ const [x,y]=at(q), n=act.p.length, a=act.p[n-2], b=act.p[n-1]; if(act.rub){ const m=Math.max(1,Math.ceil(Math.hypot(x-a,y-b)/15)); for(let i=1;i<=m;i++) erase(a+(x-a)*i/m,b+(y-b)*i/m); act.p=[x,y]; continue; } if(Math.hypot(x-a,y-b)<4/z) continue;
+      act.p.push(x,y); const g=c.getContext('2d'), k=c.width/PW; g.strokeStyle=INKS[col][1]; g.lineWidth=Math.max(PENS[pen][1]*k,.7); g.lineCap='round'; g.beginPath(); g.moveTo(a*k,b*k); g.lineTo(x*k,y*k); g.stroke(); }
   };
-  const end=keep=>e=>{ if(!act||e.pointerId!==act.id) return; const a=act; act=null; if(a.rub){ if(a.cut) save(); } else if(keep||a.type==='pen'){ snap(); ss=[...ss,[col,PENS[pen][1],...a.p].join(',')]; save(); } inkDraw(c,ss); tools(); };
-  c.onpointerup=end(true); c.onpointercancel=end(false);
+  const done=keep=>e=>{ if(T.delete(e.pointerId)&&pz&&T.size<2){ pz=null; fit(); tools(); } if(!act||e.pointerId!==act.id) return; const a=act; act=null; if(a.rub){ if(a.cut) save(); } else if(keep||a.type==='pen'){ snap(); ss=[...ss,[col,PENS[pen][1],...a.p].join(',')]; save(); } inkDraw(c,ss,im); tools(); };
+  c.onpointerup=done(true); c.onpointercancel=done(false); box.onwheel=e=>{ e.preventDefault(); if(e.ctrlKey) zoom(e.deltaY<0?1.2:1/1.2); else { box.scrollLeft+=e.deltaX; box.scrollTop+=e.deltaY; } };
   for(const t of ['touchstart','touchmove']) c.addEventListener(t,e=>e.preventDefault(),{passive:false}); // iPad で画面が動かないように
   const eye=new ResizeObserver(()=>{ if(d.open) fit(); });
-  d.onclose=()=>{ d.onclose=null; eye.disconnect(); if(!gone&&!ss.length&&MEM.has(key)) put(key,undefined); render(); };
-  tools(); d.replaceChildren(bar,say,box); d.showModal(); fit(); eye.observe(box);
+  d.onclose=()=>{ d.onclose=null; eye.disconnect(); if(!im&&!gone&&!ss.length&&MEM.has(key)) put(key,undefined); render(); };
+  tools(); d.replaceChildren(bar,say,box); if(!d.open) d.showModal(); fit(); eye.observe(box);
 }
-
 /* ---------- 印鑑（名前は端末の設定にだけ残す） ---------- */
 function sealPic(name){
   const s=document.createElementNS(NS,'svg'), c=document.createElementNS(NS,'circle'), t=[...name].slice(0,4), n=t.length; s.setAttribute('viewBox','0 0 132 132'); s.setAttribute('class','stp hot'); s.setAttribute('role','img'); s.setAttribute('aria-label','印鑑');
@@ -1347,6 +1439,7 @@ function readBackup(o){
     if(/:fix:/.test(k)&&!(int(v.day)&&v.day>=1&&v.day<=31&&ym(v.from)&&(!v.until||ym(v.until)))) throw 0;
     if(/:st:/.test(k)&&!okDate(id)) throw 0;
     if(/:(pic|ink):/.test(k)&&!(typeof v.of==='string'&&/^[\w-]+$/.test(v.of)&&int(Math.floor(v.at/1e4)))) throw 0;
+    if(/:pic:/.test(k)&&![v.pw,v.ph].every(x=>x===undefined||Number.isFinite(x)&&x>0&&x<2e4)) throw 0;
     if(/:ink:/.test(k)&&!(Array.isArray(v.s)&&v.h>=500&&v.h<=6000)) throw 0;
     if(/:hp:/.test(k)&&(!okDate(id)||HP.some(([f])=>v[f]!==undefined&&v[f]!==''&&!Number.isFinite(v[f])))) throw 0;
     if(/:bud:/.test(k)&&(!ym(id)||!(v.yen===''||int(v.yen)))) throw 0;
@@ -1357,12 +1450,12 @@ function readBackup(o){
     for(const [n,x] of Object.entries(v)){
       if(n==='_t'){ if(!obj(x)||!Object.values(x).every(Number.isFinite)) throw 0; }
       else if(n==='hours'||n==='skip'){ if(!obj(x)) throw 0; }
-      else if(n==='s'){ if(!/:ink:/.test(k)||!Array.isArray(x)||!x.every(s=>typeof s==='string'&&/^\d,\d{1,3}(,\d{1,4},\d{1,4})+$/.test(s))) throw 0; }
+      else if(n==='s'){ if(!/:(ink|pic):/.test(k)||!Array.isArray(x)||!x.every(s=>typeof s==='string'&&/^\d,\d{1,3}(,\d{1,4},\d{1,4})+$/.test(s))) throw 0; }
       else if(n==='st'){ if(!/:st:/.test(k)||!obj(x)||!Object.values(x).every(Number.isFinite)) throw 0; }
       else if(n==='top'){ if(!Array.isArray(x)) throw 0; }
       else if(n==='crew'){ if(!Array.isArray(x)||!x.every(c=>obj(c)&&typeof c.name==='string'&&plain(c.n))) throw 0; }
       else if(!plain(x)) throw 0;
-      if(['start','end','due','until','name','kana','org','tel','mail','addr','shop','who','agent','eng','memo','prev'].includes(n)&&typeof x!=='string') throw 0;
+      if(['start','end','due','until','name','kana','org','tel','mail','addr','shop','who','agent','eng','memo','prev','doc','pid'].includes(n)&&typeof x!=='string') throw 0;
     }
   }
   if(o.images!==undefined&&(!obj(o.images)||!Object.entries(o.images).every(([i,s])=>/^[\w-]+$/.test(i)&&typeof s==='string'))) throw 0;

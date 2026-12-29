@@ -1,11 +1,13 @@
 // 電波がなくても手帳を開けるようにする部品。
 // 手帳の画面だけを端末に置いておく（書いた記録はここでは扱わない）。
-const CACHE = 'techo-cache-10';
+const CACHE = 'techo-cache-12';
 const FILES = ['./index.html', './manifest.webmanifest', './icon-180.png?v=6', './icon-192.png?v=6', './icon-512.png?v=6'];
+const PDF = ['./pdf.min.js', './pdf.worker.min.js']; // PDFを読む部品。無くても手帳は開ける
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
-    .then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'}))))
+    .then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))
+      .then(() => Promise.all(PDF.map(f => c.add(f).catch(() => {})))))
     .then(() => self.skipWaiting()));
 });
 
