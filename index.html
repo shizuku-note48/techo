@@ -202,6 +202,16 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
 .hpin{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(130px*var(--fs,1)),1fr));gap:0 12px}
 .kb{display:flex;justify-content:space-between;gap:12px;align-items:center}.kb>span{min-width:0}.kb b{margin:0;white-space:nowrap;font-size:inherit}
 .kb b.sat{color:var(--blue)}.big2{font-size:calc(20px*var(--fs,1));margin:10px 0 0}
+/* スタンプ */
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.stp{display:block;height:calc(26px*var(--fs,1));width:calc(26px*var(--fs,1));flex:0 1 auto;min-width:0;color:var(--accent)}.stp.wide{width:calc(38px*var(--fs,1))}.stp.hot{color:var(--red)}
+.sts{display:flex;gap:2px;width:100%;flex:none}.sts.big{width:auto;gap:8px}.sts.big .stp{height:52px;width:52px}.sts.big .wide{width:76px}
+.wday .sts{justify-content:center}.month{align-items:start}
+.stpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(84px*var(--fs,1)),1fr));gap:6px}
+.stpick button{border:2px solid transparent;background:var(--field);border-radius:8px;padding:6px 2px;min-height:84px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:4px;min-width:0}
+.stpick button[aria-pressed=true]{border-color:var(--main);background:var(--soft)}.stpick .stp{height:48px;width:48px}.stpick .wide{width:70px}
+.stpick span{font-size:calc(12px*var(--fs,1));line-height:1.25;overflow-wrap:anywhere}
+.sthead{position:sticky;top:-20px;background:var(--cell);margin:-20px -20px 8px;padding:14px 20px 4px;z-index:1}.sthead p{margin:6px 0}
 #print{display:none}
 @media (min-width:681px){nav{flex-wrap:wrap}body[data-look] nav{gap:0 22px}}
 
@@ -260,8 +270,8 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
 
 <script>
 'use strict';
-const VERSION = '第7版（連絡先・家計簿・出納帳など）';
-const FORMAT = 5;                           // バックアップのファイルの形
+const VERSION = '第8版（スタンプ）';
+const FORMAT = 6;                           // バックアップのファイルの形
 const BACKUP_DAYS = 7;                      // 何日たったらバックアップを知らせるか
 const TABS = {
   month:{name:'月間カレンダー'}, week:{name:'週間プラン'}, day:{name:'デイリー'},
@@ -437,7 +447,7 @@ function put(k,v){
   raw(k,v); flush(); if(!k.startsWith('meta:')) backupChip();
 }
 // 記録を欄ごとに分けて、欄ごとに「いつ直したか」を _t に残す（2台を合わせるときに使う）
-const NEST = {hours:1, top:1, skip:1};
+const NEST = {hours:1, top:1, skip:1, st:1};
 function flat(o){
   const f=new Map();
   for(const [k,v] of Object.entries(o||{})){
@@ -470,7 +480,7 @@ function mergeRec(a,b){ // 欄ごとに新しい方を採る
 function update(k,fn,base={}){ const o = structuredClone(MEM.get(k)||base); fn(o); put(k,o); }
 function setStatus(t,bad=false){ const s=$('#status'); s.textContent=t; s.className=bad?'bad':''; }
 const list = pre => [...MEM].filter(([k])=>k.startsWith(pre)).map(([k,v])=>({key:k,...v}));
-const isData = k => /^((work|private):(ev|todo|site|day|week|ann|memo|con)|private:(buy|hp|kb|fix|bud)|work:(cash|cl)|common:study):[\w-]+$/.test(k);
+const isData = k => /^((work|private):(ev|todo|site|day|week|ann|memo|con|st)|private:(buy|hp|kb|fix|bud)|work:(cash|cl)|common:study):[\w-]+$/.test(k);
 if(chan) chan.onmessage = e => {
   for(const [k,v] of e.data){ if(k==='meta:ui') continue; v===undefined?MEM.delete(k):MEM.set(k,v); }
   if(!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'') && !$('#dlg').open) render();
@@ -651,17 +661,17 @@ month(){
   const weeks=Math.ceil(((new Date(y,m,1).getDay()-C.ws+7)%7+new Date(y,m+1,0).getDate())/7);
   for(let i=0;i<7;i++){ const w=WD[(i+C.ws)%7]; cells.push(h('div',{class:'wd '+({日:'sun',土:'sat'}[w]||'')},w)); }
   for(let i=0;i<weeks*7;i++){
-    const s=addDays(first,i), ev=evs.filter(e=>occurs(e,s)), hol=holiday(s), rok=rokuyo(s), an=annsOn(s), room=an.length+ev.length>3?2:3;
+    const s=addDays(first,i), ev=evs.filter(e=>occurs(e,s)), hol=holiday(s), rok=rokuyo(s), an=annsOn(s), st=stampsOn(s), room=(an.length+ev.length>3?2:3)-(st.length?1:0);
     cells.push(h('button',{type:'button',class:'day'+(toD(s).getMonth()!==m?' out':'')+(s===now?' today':''),
-      'aria-pressed':s===S.date,'aria-label':[jp(s),hol,rok,...an.map(a=>a.name),'予定'+ev.length+'件'].filter(Boolean).join(' '),
+      'aria-pressed':s===S.date,'aria-label':[jp(s),hol,rok,...an.map(a=>a.name),...st.slice(0,STAMP_MAX).map(id=>'スタンプ '+STAMPS[id][0]),'予定'+ev.length+'件'].filter(Boolean).join(' '),
       onclick:()=>{ setDate(s); if(innerWidth<=900) $('.side').scrollIntoView({block:'nearest',behavior:'smooth'}); }},
-      h('span',{class:'top'}, h('span',{class:'n '+(s===now?'':dayClass(s))},toD(s).getDate()), rok&&h('span',{class:'rok'},rok)), hol&&h('span',{class:'hol'},hol),
-      [...an.map(a=>h('span',{class:'pill an'},icon(a.icon),a.name)),...ev.map(e=>h('span',{class:'pill'},e.title))].slice(0,room), an.length+ev.length>3&&h('span',{class:'sub'},'ほか'+(an.length+ev.length-2)+'件')));
+      h('span',{class:'top'}, h('span',{class:'n '+(s===now?'':dayClass(s))},toD(s).getDate()), rok&&h('span',{class:'rok'},rok)), hol&&h('span',{class:'hol'},hol), stampRow(s),
+      [...an.map(a=>h('span',{class:'pill an'},icon(a.icon),a.name)),...ev.map(e=>h('span',{class:'pill'},e.title))].slice(0,room), an.length+ev.length>room&&h('span',{class:'sub'},'ほか'+(an.length+ev.length-room)+'件')));
   }
   const ev=eventsOn(S.date), t=h('input',{type:'text',placeholder:'予定を入力'}), tm=h('input',{type:'time'});
   return [dateBar(y+'年'+(C.war&&wareki(S.date)?'（'+wareki(S.date)+'）':'')+(m+1)+'月',step,S.date===now),
     h('div',{class:'month'}, h('div',{class:'grid'},cells),
-      h('section',{class:'side'}, h('h2',{},jp(S.date,false)+'の予定'), h('p',{class:'sub',style:'margin:0 0 8px'},[rokuyo(S.date),holiday(S.date)].filter(Boolean).join('　')), annsOn(S.date).map(a=>annCard(a,S.date)), ev.length?ev.map(evCard):h('p',{class:'sub'},'予定はありません'),
+      h('section',{class:'side'}, h('h2',{},jp(S.date,false)+'の予定'), h('p',{class:'sub',style:'margin:0 0 8px'},[rokuyo(S.date),holiday(S.date)].filter(Boolean).join('　')), stampBar(S.date), annsOn(S.date).map(a=>annCard(a,S.date)), ev.length?ev.map(evCard):h('p',{class:'sub'},'予定はありません'),
         h('form',{class:'quick',onsubmit:e=>{ e.preventDefault(); if(!t.value.trim()){t.focus();return;}
           put(K('ev')+newId(),{title:t.value.trim(),date:S.date,start:tm.value,end:'',memo:''}); render(); }},
           field('予定を追加',t), field('時刻（なくても可）',tm),
@@ -674,7 +684,7 @@ week(){
     h('section',{}, h('h2',{},'今週の目標・段取り'), area(MEM.get(wk)?.goal,v=>update(wk,o=>{o.goal=v}),{rows:2,'aria-label':'今週の目標・段取り'})),
     h('section',{class:'week'}, [...Array(7).keys()].map(i=>{ const s=addDays(st,i), k=K('day')+s;
       return h('div',{class:'wday'+(s===now?' today':'')},
-        h('div',{class:'dh'}, h('button',{type:'button',class:'d '+dayClass(s),'aria-label':jp(s)+'のデイリーを開く',onclick:()=>{S.date=s;go('day')}},(toD(s).getMonth()+1)+'/'+toD(s).getDate()+'（'+WD[toD(s).getDay()]+'）'), rokuyo(s)&&h('span',{class:'rok'},rokuyo(s)), holiday(s)&&h('span',{class:'hol'},holiday(s))),
+        h('div',{class:'dh'}, h('button',{type:'button',class:'d '+dayClass(s),'aria-label':jp(s)+'のデイリーを開く',onclick:()=>{S.date=s;go('day')}},(toD(s).getMonth()+1)+'/'+toD(s).getDate()+'（'+WD[toD(s).getDay()]+'）'), rokuyo(s)&&h('span',{class:'rok'},rokuyo(s)), holiday(s)&&h('span',{class:'hol'},holiday(s)), stampRow(s)),
         annsOn(s).map(a=>annCard(a,s)), eventsOn(s).map(evCard),
         area(MEM.get(k)?.plan,v=>update(k,o=>{o.plan=v}),{rows:2,'aria-label':jp(s)+'のプラン',placeholder:S.mode==='work'?'工程・段取り':'やること'}));
     }))];
@@ -690,7 +700,7 @@ day(){
   const rows=[], outside=[]; for(let x=0;x<24;x++) if(x>=C.from&&x<=C.to) rows.push(hourRow(x)); else if(o.hours?.[x]) outside.push(hourRow(x));
   const other=ev.filter(e=>!inAxis(e));
   return [dateBar(jp(s),n=>setDate(addDays(s,n)),s===now,calSub(s)),
-    h('div',{class:'daily'}, h('div',{},
+    h('div',{class:'daily'}, h('div',{}, stampBar(s),
       annsOn(s).length?h('section',{},annsOn(s).map(a=>annCard(a,s))):null,
       h('section',{class:'top3'}, h('h2',{},'最優先の3つ'), [0,1,2].map(i=>{
         const t=h('input',{type:'text',class:o.top?.[i]?.d?'done':'',value:o.top?.[i]?.t||'','aria-label':'最優先'+(i+1),oninput:e=>top(i,x=>{x.t=e.target.value})});
@@ -991,6 +1001,60 @@ VIEWS.tool = () => {
       h('div',{class:'tw ages'},h('table',{class:'t'},h('thead',{},h('tr',{},['生まれ年','和暦','干支','年齢'].map(x=>h('th',{},x)))),h('tbody',{},[...Array(Math.min(111,base-1899)).keys()].map(i=>{ const y=base-i; return h('tr',{class:i%10===0?'on':''},h('td',{},y+'年'),h('td',{},eraYear(y)),h('td',{},'申酉戌亥子丑寅卯辰巳午未'[y%12]),h('td',{class:'r'},i+'歳')); })))))];
 };
 
+/* ---------- スタンプ（日付に押す。1日3つまで） ---------- */
+const STAMPS = (()=>{ // 絵は全部ここで描く。1つ＝[名前, 横幅（縦は132）, 中身]
+  const D='#2b211b', p=(d,f,x='')=>'<path d="'+d+'" fill="'+f+'" '+x+'/>', c=(x,y,r,f,s='')=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+f+'" '+s+'/>', el=(x,y,a,b,f,s='')=>'<ellipse cx="'+x+'" cy="'+y+'" rx="'+a+'" ry="'+b+'" fill="'+f+'" '+s+'/>';
+  const ln=(d,w=2.5,s=D)=>'<path d="'+d+'" fill="none" stroke="'+s+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"/>', two=f=>f(1)+'<g transform="matrix(-1 0 0 1 132 0)">'+f(-1)+'</g>'; // 左を描いて、右へ写す
+  const eyes=(x,y,r=5,f=D)=>c(x,y,r,f)+c(132-x,y,r,f)+c(x+1.5,y-1.7,r*.3,'#fff')+c(133.5-x,y-1.7,r*.3,'#fff'), cheek=(x,y)=>el(x,y,6,4,'#eba58c')+el(132-x,y,6,4,'#eba58c');
+  const snout=(y,r=7)=>el(66,y,r,r*.7,D)+ln('M66 '+(y+5)+'V'+(y+10)+'M56 '+(y+10)+'Q61 '+(y+17)+' 66 '+(y+10)+'Q71 '+(y+17)+' 76 '+(y+10));
+  const shiba=(f,brow)=>two(()=>p('M29 62 34 23 62 42Z',f)+p('M36 50 39 33 52 43Z','#f3dcc0'))+p('M66 36C92 36 107 53 107 74 107 97 88 110 66 110 44 110 25 97 25 74 25 53 40 36 66 36Z',f)+p('M66 68C74 68 79 74 86 76 96 78 102 82 103 86 97 102 83 110 66 110 49 110 35 102 29 86 30 82 36 78 46 76 53 74 58 68 66 68Z','#fff8ec')+el(49,54,5,3.5,brow)+el(83,54,5,3.5,brow)+eyes(49,67)+cheek(37,81)+snout(80);
+  const cat=(f,mark,eye=D,o='#b9ab92')=>two(()=>p('M27 66 28 24 60 42Z',f,'stroke="'+o+'" stroke-width="2" stroke-linejoin="round"')+p('M34 50 35 34 49 42Z','#f2b8b0'))+el(66,72,42,37,f,'stroke="'+o+'" stroke-width="2"')+mark+eyes(48,68,6,eye)+(eye===D?'':el(48,68,2,5,D)+el(84,68,2,5,D))+cheek(36,82)+p('M61 78H71L66 84Z','#e08a86')+ln('M66 84V87M57 87Q62 93 66 87 70 93 75 87',2.5,f==='#3a3634'?'#d9d2c8':D)+ln('M14 72 30 75M14 84 30 82M118 72 102 75M118 84 102 82',2,'#8f8574');
+  const fluff=(f,l)=>l.map(([x,y,r])=>c(x,y,r,f)).join(''), ball=(f,s,x)=>c(66,66,44,f,'stroke="'+s+'" stroke-width="3"')+x;
+  const word=(t,w=192)=>'<rect x="7" y="17" width="'+(w-14)+'" height="98" rx="16" fill="none" stroke="currentColor" stroke-width="8"/><text x="'+w/2+'" y="'+(t.length>2?87:91)+'" text-anchor="middle" font-size="'+(t.length>2?56:70)+'" font-weight="700" fill="currentColor" font-family="Hiragino Sans,BIZ UDPGothic,Yu Gothic UI,Meiryo,sans-serif">'+t+'</text>';
+  return {
+    w_sumi:['済',132,'<circle cx="66" cy="66" r="55" fill="none" stroke="currentColor" stroke-width="8"/><text x="66" y="92" text-anchor="middle" font-size="74" font-weight="700" fill="currentColor" font-family="Hiragino Sans,BIZ UDPGothic,Yu Gothic UI,Meiryo,sans-serif">済</text>'],
+    w_kaku:['確認',192,word('確認')], w_juyo:['重要',192,word('重要')], w_kyu:['至急',192,word('至急')], w_ken:['検査',192,word('検査')], w_uchi:['打合せ',204,word('打合せ',204)], w_nyu:['入金',192,word('入金')], w_yasu:['休み',192,word('休み')],
+    m_plan:['予定あり',132,p('M36 20h8v96h-8z','#8a6e4a')+p('M44 24C62 14 78 38 104 26V70C78 82 62 58 44 68Z','#e0705f')], m_hosp:['通院',132,'<rect x="22" y="34" width="88" height="74" rx="12" fill="#fff" stroke="#c9b9a4" stroke-width="3"/>'+ln('M50 34V24H82V34',5,'#c9b9a4')+p('M58 50H74V63H87V79H74V92H58V79H45V63H58Z','#e0705f')],
+    m_pay:['給料日',132,p('M50 34 42 18H90L82 34Z','#d9a441')+p('M50 38H82C104 56 112 74 108 92 104 112 28 112 24 92 20 74 28 56 50 38Z','#e9bd5e')+ln('M50 36H82',6,'#a8743a')+ln('M54 58 66 74 78 58M66 74V96M55 78H77M55 87H77',5,'#7a5226')],
+    m_birth:['誕生日',132,p('M24 66H108V104A6 6 0 0 1 102 110H30A6 6 0 0 1 24 104Z','#f6d9b0')+p('M24 62A10 10 0 0 1 34 52H98A10 10 0 0 1 108 62V72Q101 84 94 72 87 84 80 72 73 84 66 72 59 84 52 72 45 84 38 72 31 84 24 72Z','#f3a9a4')+[46,66,86].map(x=>'<rect x="'+(x-3)+'" y="34" width="6" height="18" fill="#7fb0c9"/>'+p('M'+x+' 18Q'+(x+7)+' 28 '+x+' 32 '+(x-7)+' 28 '+x+' 18Z','#f0a93c')).join('')],
+    m_trip:['旅行',132,ln('M50 40V24H82V40',6,'#8a5a34')+'<rect x="20" y="40" width="92" height="66" rx="10" fill="#c98a50"/>'+p('M38 40H48V106H38ZM84 40H94V106H84Z','#8a5a34')+p('M66 60 69.5 68 78 69 71.5 74.5 73.5 83 66 78.5 58.5 83 60.5 74.5 54 69 62.5 68Z','#fbe3a6')],
+    m_good:['ごほうび',132,[0,60,120,180,240,300].map(a=>'<circle cx="66" cy="34" r="17" fill="#ef9f98" transform="rotate('+a+' 66 66)"/>').join('')+c(66,66,24,'#f8d97c')+ln('M57 63V64M75 63V64',5)+ln('M57 72Q66 81 75 72',3)],
+    s_base:['野球',132,ball('#fffdf7','#b9ab92',ln('M38 33Q56 66 38 99M94 33Q76 66 94 99',3,'#d2564a')+ln('M41 48 51 45M43 60 53 59M43 72 53 73M41 84 51 87M91 48 81 45M89 60 79 59M89 72 79 73M91 84 81 87',3,'#d2564a'))],
+    s_soc:['サッカー',132,ball('#fffdf7','#6d655c',p('M66 48 82 60 76 79H56L50 60Z','#3a3634')+p('M54 24H78L66 34ZM24 56 32 42 40 52 34 64ZM108 56 100 42 92 52 98 64ZM38 100 44 88 56 94 54 108ZM94 100 88 88 76 94 78 108Z','#3a3634')+ln('M66 34V48M40 52 50 60M92 52 82 60M44 88 56 79M88 88 76 79',3,'#6d655c'))],
+    s_golf:['ゴルフ',132,el(66,102,48,12,'#7fae78')+ln('M76 100V20',5,'#8a6e4a')+p('M76 20 34 34 76 50Z','#e0705f')+c(44,90,13,'#fffdf7','stroke="#b9ab92" stroke-width="2.5"')], s_ten:['テニス',132,ball('#cfdc5a','#a9b53f',ln('M30 40Q58 66 30 92M102 40Q74 66 102 92',5,'#fffdf7'))],
+    s_run:['ランニング',132,p('M18 50Q30 58 44 46L74 68Q90 76 108 78 118 82 116 96H18Z','#5b93b8')+p('M14 94H118Q118 108 106 108H26Q14 108 14 94Z','#fffdf7','stroke="#b9ab92" stroke-width="2.5"')+ln('M50 62 60 52M60 70 70 60M70 77 79 67',4.5,'#fffdf7')], s_fish:['釣り',132,p('M88 66 118 42V90Z','#4f8fae')+el(58,66,42,27,'#6fb0cc')+p('M22 74Q50 100 88 78 70 96 50 93 30 90 22 74Z','#e6f2f5')+c(36,60,6,'#fff')+c(35,60,3.5,D)+ln('M54 50Q64 66 54 82',3,'#4f8fae')],
+    d_shiba:['柴犬（赤）',132,shiba('#c47a3c','#fff8ec')], d_kuro:['柴犬（黒）',132,shiba('#4a413b','#d99a5c')],
+    d_gold:['ゴールデン',132,p('M66 24C87 24 98 38 98 58 98 72 94 84 88 94 83 105 76 111 66 111 56 111 49 105 44 94 38 84 34 72 34 58 34 38 45 24 66 24Z','#e3b567')+two(()=>p('M45 32C31 32 22 45 20 62 18 77 22 91 30 93 38 94 41 80 41 67 41 54 43 42 50 34Z','#bd8439'))+p('M66 34C70 46 71 58 76 68 86 73 88 84 83 93 79 101 73 105 66 105 59 105 53 101 49 93 44 84 46 73 56 68 61 58 62 46 66 34Z','#f8e6c0')+eyes(51,60)+p('M60 90H72V97C72 105 60 105 60 97Z','#dc7f7c')+snout(77,8)],
+    d_pood:['トイプードル',132,fluff('#a9683d',[[26,64,15],[23,82,15],[31,96,12],[106,64,15],[109,82,15],[101,96,12]])+fluff('#c48553',[[50,36,17],[66,28,18],[82,36,17],[44,56,17],[88,56,17],[66,58,27],[48,80,17],[84,80,17],[66,92,19]])+fluff('#deab7d',[[57,86,12],[75,86,12],[66,95,12]])+eyes(50,65)+snout(81)],
+    d_chi:['チワワ',132,two(()=>p('M42 62C22 54 10 36 12 18 30 18 50 28 58 44Z','#d9a866')+p('M42 54C30 48 21 36 20 26 32 28 44 35 50 44Z','#f2c4b4'))+p('M66 36C88 36 100 52 98 70 96 88 82 108 66 108 50 108 36 88 34 70 32 52 44 36 66 36Z','#e9c48c')+p('M66 40C70 52 71 62 76 72 84 78 84 92 78 99 71 106 61 106 54 99 48 92 48 78 56 72 61 62 62 52 66 40Z','#fff5e4')+eyes(48,66,8)+cheek(41,83)+snout(83,5.5)],
+    d_dach:['ダックス',132,p('M66 22C84 22 94 36 94 54 94 70 88 78 86 92 84 106 76 114 66 114 56 114 48 106 46 92 44 78 38 70 38 54 38 36 48 22 66 22Z','#7a4a2d')+two(()=>p('M46 30C30 32 20 50 18 70 17 86 24 98 33 97 43 95 44 78 44 64 44 50 46 40 50 32Z','#5a3420'))+el(66,95,17,16,'#cf9560')+el(53,48,4.5,3,'#cf9560')+el(79,48,4.5,3,'#cf9560')+eyes(53,60)+snout(88,8)],
+    d_pome:['ポメラニアン',132,two(()=>p('M34 46 36 18 58 32Z','#d88a3d')+p('M40 38 41 26 50 32Z','#f3d3b4'))+fluff('#eda552',[[66,36,20],[44,42,18],[88,42,18],[28,60,17],[104,60,17],[25,80,17],[107,80,17],[36,98,17],[96,98,17],[54,106,16],[78,106,16],[66,72,40]])+fluff('#fbe3bd',[[54,84,15],[78,84,15],[66,92,17]])+eyes(50,68)+cheek(38,83)+snout(81,6)],
+    d_fre:['フレンチブルドッグ',132,two(()=>p('M34 60C22 44 22 24 32 16 44 16 54 30 56 46Z','#6f6a68')+p('M38 50C31 40 30 30 34 24 41 27 46 36 48 45Z','#e8b9ae'))+p('M66 38C94 38 108 54 108 74 108 98 92 110 66 110 40 110 24 98 24 74 24 54 38 38 66 38Z','#7f7a78')+p('M61 40H71L74 70H58Z','#fff8ec')+el(51,90,20,16,'#fff8ec')+el(81,90,20,16,'#fff8ec')+eyes(43,68,6)+ln('M55 60Q66 55 77 60',2.5,'#5d5856')+el(66,79,9,6,D)+ln('M66 84V92M48 95Q57 100 66 92 75 100 84 95')],
+    d_cor:['コーギー',132,two(()=>p('M28 66C18 46 18 26 26 14 42 20 54 32 60 46Z','#d58a40')+p('M33 54C27 42 26 32 29 24 39 29 46 37 50 46Z','#f6d6c4'))+p('M66 40C92 40 106 56 106 76 104 96 86 110 66 110 46 110 28 96 26 76 26 56 40 40 66 40Z','#e09a50')+p('M66 40C70 52 73 62 80 70 94 76 100 86 98 92 90 104 79 110 66 110 53 110 42 104 34 92 32 86 38 76 52 70 59 62 62 52 66 40Z','#fff8ec')+eyes(46,67)+cheek(36,82)+snout(80)],
+    c_mike:['三毛猫',132,cat('#fffaf0',p('M27 60 28 25 60 42C58 56 46 62 25 68Z','#e39a4e')+p('M72 42 104 25 106 64C92 66 76 58 72 36Z','#4a413b')+p('M36 50 36 36 49 43ZM96 50 97 35 83 43Z','#f2b8b0'))], c_kuro:['黒猫',132,cat('#3a3634','','#f0c648','#a89d90')],
+    c_tora:['茶トラ',132,cat('#eab06a',ln('M66 38V52M55 40 57 51M77 40 75 51M26 64 36 67M106 64 96 67',4.5,'#c27a34')+el(66,88,19,13,'#fff5e4'))], c_shiro:['白猫',132,cat('#fffdf8','','#7fb7d6')]
+  };
+})();
+const STAMP_SETS = [['仕事の印','w_'],['予定・記念','m_'],['スポーツ','s_'],['犬','d_'],['猫','c_']], STAMP_MAX = 3;
+const NS = 'http://www.w3.org/2000/svg';
+{ const box=h('div',{class:'sprite','aria-hidden':'true'}); box.innerHTML='<svg xmlns="'+NS+'" width="0" height="0">'+Object.entries(STAMPS).map(([id,[,w,x]])=>'<symbol id="st-'+id+'" viewBox="0 0 '+w+' 132">'+x+'</symbol>').join('')+'</svg>'; document.body.append(box); }
+function stampPic(id){
+  const s=document.createElementNS(NS,'svg'), u=document.createElementNS(NS,'use'), w=STAMPS[id][1]; s.setAttribute('viewBox','0 0 '+w+' 132'); s.setAttribute('class','stp'+(w>132?' wide':'')+(['w_juyo','w_kyu'].includes(id)?' hot':'')); s.setAttribute('role','img'); s.setAttribute('aria-label',STAMPS[id][0]);
+  u.setAttribute('href','#st-'+id); s.append(u); return s;
+}
+const stampsOn = s => Object.entries(MEM.get(K('st')+s)?.st||{}).filter(([id])=>Object.hasOwn(STAMPS,id)).sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0])).map(x=>x[0]);
+const stampRow = (s,c='') => { const a=stampsOn(s); return a.length?h('span',{class:'sts '+c},a.slice(0,STAMP_MAX).map(stampPic)):null; };
+const stampBar = s => h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:12px'},stampRow(s,'big'),btn(stampsOn(s).length?'スタンプを直す':'＋ スタンプを押す',()=>pickStamp(s)));
+function pickStamp(s){
+  const d=$('#dlg'), k=K('st')+s, msg=h('p',{class:'sub',role:'status'}), sets=S.mode==='work'?STAMP_SETS:[...STAMP_SETS.slice(1),STAMP_SETS[0]], bs={};
+  const show=t=>{ const on=stampsOn(s); for(const [id,b] of Object.entries(bs)) b.setAttribute('aria-pressed',String(on.includes(id))); msg.textContent=t||(on.length?'押してある物：'+on.map(id=>STAMPS[id][0]).join('、'):'1日に'+STAMP_MAX+'つまで押せます。もう一度押すと消えます。'); };
+  const tap=id=>{ const on=stampsOn(s); if(!on.includes(id)&&on.length>=STAMP_MAX){ show('1日に'+STAMP_MAX+'つまでです。先に、どれかをもう一度押して消してください。'); return; }
+    update(k,o=>{ o.st??={}; if(on.includes(id)) delete o.st[id]; else o.st[id]=Date.now(); }); show(); render(); };
+  d.replaceChildren(h('div',{class:'sthead'},h('div',{class:'row'},h('h2',{style:'margin:0 auto 0 0'},jp(s,false)+'のスタンプ'),btn('閉じる',()=>d.close(),'main')),msg),
+    ...sets.map(([n,pre])=>h('fieldset',{class:'fs'},h('legend',{},n),h('div',{class:'stpick'},Object.keys(STAMPS).filter(id=>id.startsWith(pre)).map(id=>bs[id]=h('button',{type:'button',onclick:()=>tap(id)},stampPic(id),h('span',{'aria-hidden':'true'},STAMPS[id][0])))))));
+  show(); d.showModal(); d.scrollTop=0;
+}
+
 /* ---------- 検索（開いている側＝仕事かプライベートの記録と、共通の資格勉強だけ） ---------- */
 const norm = s => String(s??'').normalize('NFKC').toLowerCase(); // 全角と半角、大文字と小文字を同じに扱う
 const words = q => norm(q).split(/\s+/).filter(Boolean);
@@ -1016,6 +1080,7 @@ function searchAll(ws){
   if(S.mode==='work') note('site','site','work:site:',tabName('site'),['wx','crew','work','talk','mat']);
   note('study','study','common:study:',tabName('study'),['miss','next']);
   const amount=r=>[yen(r.yen),String(r.yen)];
+  for(const o of list(K('st'))){ const s=o.key.split(':')[2], on=stampsOn(s); if(on.length) add('month','スタンプ',s,'',[on.map(id=>STAMPS[id][0]).join('、')],()=>{ S.date=s; go('month'); }); }
   for(const r of list(K('con'))) add('con','連絡先','',r.name||r.org,[r.kana,r.name&&r.org,r.tel,norm(r.tel).replace(/\D/g,''),r.mail,r.addr,r.memo],()=>{ go('con'); editCon(r); });
   if(S.mode==='private'){
     for(const r of list('private:buy:')) add('buy','買い物','',r.name,[r.n,r.shop,r.done&&'買った'],()=>{ go('buy'); const x=document.querySelector('[data-key="'+r.key+'"]'); if(x){ x.classList.add('hit'); x.scrollIntoView({block:'center'}); } });
@@ -1135,6 +1200,7 @@ function readBackup(o){
     if(/:(kb|fix|cl):/.test(k)&&!(int(v.yen)&&v.yen>=0)) throw 0;
     if(/:(kb|fix):/.test(k)&&(!['in','out'].includes(v.io)||typeof v.cat!=='string')) throw 0;
     if(/:fix:/.test(k)&&!(int(v.day)&&v.day>=1&&v.day<=31&&ym(v.from)&&(!v.until||ym(v.until)))) throw 0;
+    if(/:st:/.test(k)&&!okDate(id)) throw 0;
     if(/:hp:/.test(k)&&(!okDate(id)||HP.some(([f])=>v[f]!==undefined&&v[f]!==''&&!Number.isFinite(v[f])))) throw 0;
     if(/:bud:/.test(k)&&(!ym(id)||!(v.yen===''||int(v.yen)))) throw 0;
     if(/:cl:/.test(k)&&(typeof v.book!=='string'||!/^[\w-]+$/.test(v.book)||!['収入',...COST].includes(v.kind))) throw 0;
@@ -1144,6 +1210,7 @@ function readBackup(o){
     for(const [n,x] of Object.entries(v)){
       if(n==='_t'){ if(!obj(x)||!Object.values(x).every(Number.isFinite)) throw 0; }
       else if(n==='hours'||n==='skip'){ if(!obj(x)) throw 0; }
+      else if(n==='st'){ if(!/:st:/.test(k)||!obj(x)||!Object.values(x).every(Number.isFinite)) throw 0; }
       else if(n==='top'){ if(!Array.isArray(x)) throw 0; }
       else if(n==='crew'){ if(!Array.isArray(x)||!x.every(c=>obj(c)&&typeof c.name==='string'&&plain(c.n))) throw 0; }
       else if(!plain(x)) throw 0;
