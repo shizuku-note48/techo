@@ -212,6 +212,18 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
 .stpick button[aria-pressed=true]{border-color:var(--main);background:var(--soft)}.stpick .stp{height:48px;width:48px}.stpick .wide{width:70px}
 .stpick span{font-size:calc(12px*var(--fs,1));line-height:1.25;overflow-wrap:anywhere}
 .sthead{position:sticky;top:-20px;background:var(--cell);margin:-20px -20px 8px;padding:14px 20px 4px;z-index:1}.sthead p{margin:6px 0}
+/* 手書き・写真 */
+.atts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.att{border:1px solid var(--line);background:var(--cell);border-radius:6px;padding:4px;height:130px;display:flex;align-items:center;justify-content:center;overflow:hidden;min-width:0}
+.att canvas,.att img{max-width:100%;max-height:100%;display:block;object-fit:contain}
+#full{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border:0!important;border-radius:0!important;margin:0;overflow:hidden;background:var(--desk);
+  padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left))}
+#full[open]{display:flex;flex-direction:column;gap:8px}
+.tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:none}.tools .btn{padding:0 10px}
+.say{margin:0;flex:none;height:1.6em;line-height:1.6;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}.stage img{max-width:100%;max-height:100%;object-fit:contain}
+.paper{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:crosshair;box-shadow:0 0 0 1px var(--ctl);flex:none}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid #fff;margin-right:5px;vertical-align:-1px}
 #print{display:none}
 @media (min-width:681px){nav{flex-wrap:wrap}body[data-look] nav{gap:0 22px}}
 
@@ -264,14 +276,15 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
 <nav aria-label="画面の切り替え"></nav>
 <main></main>
 <dialog id="dlg"></dialog>
+<dialog id="full"></dialog>
 <div id="toast" role="status" hidden></div>
 <div id="print"></div>
 <noscript>この手帳を使うには、JavaScript（画面を動かす仕組み）を有効にしてください。</noscript>
 
 <script>
 'use strict';
-const VERSION = '第8版（スタンプ）';
-const FORMAT = 6;                           // バックアップのファイルの形
+const VERSION = '第9版（手書き・写真・印鑑）';
+const FORMAT = 7;                           // バックアップのファイルの形
 const BACKUP_DAYS = 7;                      // 何日たったらバックアップを知らせるか
 const TABS = {
   month:{name:'月間カレンダー'}, week:{name:'週間プラン'}, day:{name:'デイリー'},
@@ -351,7 +364,7 @@ function cleanConf(s){ // こわれた設定が来ても動くように、使え
     tabs[m]=got;
   }
   return {v:3, color:{work:col(s.color?.work,'ink'),private:col(s.color?.private,'calm')}, soon:[0,3,7,14,30].includes(s.soon)?s.soon:7, soonWork:s.soonWork===true, font:Object.hasOwn(FONTS,s.font||'')?s.font:'m',
-    from, to:Math.max(from,hr(s.to,21)), ws:s.ws===1?1:0, hol:yes(s.hol), rok:yes(s.rok), war:yes(s.war), tabs};
+    from, to:Math.max(from,hr(s.to,21)), ws:s.ws===1?1:0, hol:yes(s.hol), rok:yes(s.rok), war:yes(s.war), pen:typeof s.pen==='boolean'?s.pen:null, seal:typeof s.seal==='string'?[...s.seal.trim()].slice(0,4).join(''):'', tabs};
 }
 let C = cleanConf();
 function setConf(fn,draw=true){ const o=structuredClone(C); fn(o); C=cleanConf(o); put('meta:set',C); if(draw) render(); }
@@ -408,7 +421,7 @@ function openDB(){
 async function loadAll(){
   db = await openDB();
   await new Promise((ok,ng)=>{
-    const tx = db.transaction('kv'), c = tx.objectStore('kv').openCursor();
+    const tx = db.transaction('kv'), c = tx.objectStore('kv').openCursor(IDBKeyRange.upperBound('zimg:',true)); // 写真の絵は読まない
     c.onsuccess = () => { const x=c.result; if(x){ MEM.set(x.key,x.value); x.continue(); } };
     tx.oncomplete = ok; tx.onerror = tx.onabort = () => ng(tx.error);
   });
@@ -480,10 +493,10 @@ function mergeRec(a,b){ // 欄ごとに新しい方を採る
 function update(k,fn,base={}){ const o = structuredClone(MEM.get(k)||base); fn(o); put(k,o); }
 function setStatus(t,bad=false){ const s=$('#status'); s.textContent=t; s.className=bad?'bad':''; }
 const list = pre => [...MEM].filter(([k])=>k.startsWith(pre)).map(([k,v])=>({key:k,...v}));
-const isData = k => /^((work|private):(ev|todo|site|day|week|ann|memo|con|st)|private:(buy|hp|kb|fix|bud)|work:(cash|cl)|common:study):[\w-]+$/.test(k);
+const isData = k => /^((work|private):(ev|todo|site|day|week|ann|memo|con|st|pic|ink)|private:(buy|hp|kb|fix|bud)|work:(cash|cl)|common:study):[\w-]+$/.test(k);
 if(chan) chan.onmessage = e => {
   for(const [k,v] of e.data){ if(k==='meta:ui') continue; v===undefined?MEM.delete(k):MEM.set(k,v); }
-  if(!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'') && !$('#dlg').open) render();
+  if(!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'') && !$('#dlg').open && !$('#full').open) render();
 };
 
 /* ---------- 画面の状態 ---------- */
@@ -767,14 +780,16 @@ function notes(kind,pre,title,fields){
     if(type==='number') el=h('input',{type:'number',min:0,step:5,inputmode:'numeric',value:rec[n]??'',oninput:e=>save(n,Math.max(0,Math.round(+e.target.value||0))||'')});
     else if(type==='suggest') el=h('input',{type:'text',list:'sug',autocomplete:'off',value:rec[n]||'',oninput:e=>save(n,e.target.value)});
     else if(type==='text') el=h('input',{type:'text',value:rec[n]||'',oninput:e=>save(n,e.target.value)});
-    else el=area(rec[n],v=>save(n,v),{rows:type==='long'?14:4});
+    else el=area(rec[n],v=>save(n,v),{rows:type==='long'?7:4});
     return field(label,el);
   };
+  const ensure=()=>{ if(!MEM.has(key)) put(key,rec); };
   function drawList(){
+    const num=new Map(); if(free) for(const a of [...list(K('ink')),...list(K('pic'))]) num.set(a.of,(num.get(a.of)||0)+1);
     const all=list(pre).sort((a,b)=>b.date.localeCompare(a.date)||b.key.localeCompare(a.key)), q=words(S.find[kind]);
     const hit=q.length?all.filter(r=>matches([r.date,jp(r.date),...fields.map(([n])=>recText(r,n))].join('\n'),q)):all;
     box.replaceChildren(...(hit.length?hit.map(r=>h('button',{type:'button',class:'item','aria-current':r.key===key,onclick:()=>{S.note[kind]=r.key;render()}},
-      h('span',{class:'sub'},jp(r.date)+(r.min?'　'+hm(r.min):'')+(r.wx?'　'+r.wx:'')+(heads(r)?'　'+heads(r)+'人':'')), h('span',{},r.name||(free?'（題名なし）':study?'（科目なし）':'（工事名なし）')), !study&&h('span',{class:'sub'},String((free?r.body:r.work)||'').trim().split('\n')[0]))):
+      h('span',{class:'sub'},jp(r.date)+(r.min?'　'+hm(r.min):'')+(r.wx?'　'+r.wx:'')+(heads(r)?'　'+heads(r)+'人':'')+(num.has(memoId(r.key))?'　手書き・写真'+num.get(memoId(r.key)):'')), h('span',{},r.name||(free?'（題名なし）':study?'（科目なし）':'（工事名なし）')), !study&&h('span',{class:'sub'},String((free?r.body:r.work)||'').trim().split('\n')[0]))):
       [h('p',{class:'sub'},q.length?'見つかりません':'まだ記録はありません')]));
     if(study){
       const now=today(), sum=f=>all.filter(f).reduce((a,r)=>a+(+r.min||0),0);
@@ -785,7 +800,8 @@ function notes(kind,pre,title,fields){
   ed.append(field('日付',h('input',{type:'date',value:rec.date,onchange:e=>{ if(e.target.value) save('date',e.target.value); else e.target.value=rec.date; }})),
     ...fields.map(input), h('datalist',{id:'sug'},names.map(n=>h('option',{value:n}))),
     study?'':h('datalist',{id:'sug-crew'},[...new Set(list(pre).flatMap(r=>(r.crew||[]).map(c=>c.name)).filter(Boolean))].map(n=>h('option',{value:n}))),
-    btn('この記録を削除',()=>{ S.note[kind]=null; MEM.has(key)?remove(key,'記録'):render(); },'del'));
+    free?attView(key,ensure):'',
+    btn('この記録を削除',()=>{ S.note[kind]=null; if(!MEM.has(key)) render(); else if(free) removeMany([key,...atts(key).map(a=>a.key)],'記録を削除しました'); else remove(key,'記録'); },'del'));
   drawList();
   return [h('div',{class:'bar'},h('h1',{},title),btn('＋ 新しく書く',()=>{S.note[kind]=null;render()},'main')), study?sums:'',
     h('div',{class:'memo'}, h('div',{class:'list'}, h('input',{type:'search',value:S.find[kind],placeholder:'言葉で探す','aria-label':'記録を探す',oninput:e=>{S.find[kind]=e.target.value;drawList()}}), box), ed)];
@@ -1032,13 +1048,15 @@ const STAMPS = (()=>{ // 絵は全部ここで描く。1つ＝[名前, 横幅（
     d_fre:['フレンチブルドッグ',132,two(()=>p('M34 60C22 44 22 24 32 16 44 16 54 30 56 46Z','#6f6a68')+p('M38 50C31 40 30 30 34 24 41 27 46 36 48 45Z','#e8b9ae'))+p('M66 38C94 38 108 54 108 74 108 98 92 110 66 110 40 110 24 98 24 74 24 54 38 38 66 38Z','#7f7a78')+p('M61 40H71L74 70H58Z','#fff8ec')+el(51,90,20,16,'#fff8ec')+el(81,90,20,16,'#fff8ec')+eyes(43,68,6)+ln('M55 60Q66 55 77 60',2.5,'#5d5856')+el(66,79,9,6,D)+ln('M66 84V92M48 95Q57 100 66 92 75 100 84 95')],
     d_cor:['コーギー',132,two(()=>p('M28 66C18 46 18 26 26 14 42 20 54 32 60 46Z','#d58a40')+p('M33 54C27 42 26 32 29 24 39 29 46 37 50 46Z','#f6d6c4'))+p('M66 40C92 40 106 56 106 76 104 96 86 110 66 110 46 110 28 96 26 76 26 56 40 40 66 40Z','#e09a50')+p('M66 40C70 52 73 62 80 70 94 76 100 86 98 92 90 104 79 110 66 110 53 110 42 104 34 92 32 86 38 76 52 70 59 62 62 52 66 40Z','#fff8ec')+eyes(46,67)+cheek(36,82)+snout(80)],
     c_mike:['三毛猫',132,cat('#fffaf0',p('M27 60 28 25 60 42C58 56 46 62 25 68Z','#e39a4e')+p('M72 42 104 25 106 64C92 66 76 58 72 36Z','#4a413b')+p('M36 50 36 36 49 43ZM96 50 97 35 83 43Z','#f2b8b0'))], c_kuro:['黒猫',132,cat('#3a3634','','#f0c648','#a89d90')],
-    c_tora:['茶トラ',132,cat('#eab06a',ln('M66 38V52M55 40 57 51M77 40 75 51M26 64 36 67M106 64 96 67',4.5,'#c27a34')+el(66,88,19,13,'#fff5e4'))], c_shiro:['白猫',132,cat('#fffdf8','','#7fb7d6')]
+    c_tora:['茶トラ',132,cat('#eab06a',ln('M66 38V52M55 40 57 51M77 40 75 51M26 64 36 67M106 64 96 67',4.5,'#c27a34')+el(66,88,19,13,'#fff5e4'))], c_shiro:['白猫',132,cat('#fffdf8','','#7fb7d6')],
+    n_in:['印鑑',132,'']
   };
 })();
-const STAMP_SETS = [['仕事の印','w_'],['予定・記念','m_'],['スポーツ','s_'],['犬','d_'],['猫','c_']], STAMP_MAX = 3;
+const STAMP_SETS = [['仕事の印','w_'],['予定・記念','m_'],['スポーツ','s_'],['犬','d_'],['猫','c_'],['印鑑','n_']], STAMP_MAX = 3;
 const NS = 'http://www.w3.org/2000/svg';
 { const box=h('div',{class:'sprite','aria-hidden':'true'}); box.innerHTML='<svg xmlns="'+NS+'" width="0" height="0">'+Object.entries(STAMPS).map(([id,[,w,x]])=>'<symbol id="st-'+id+'" viewBox="0 0 '+w+' 132">'+x+'</symbol>').join('')+'</svg>'; document.body.append(box); }
 function stampPic(id){
+  if(id==='n_in') return sealPic(C.seal||'印');
   const s=document.createElementNS(NS,'svg'), u=document.createElementNS(NS,'use'), w=STAMPS[id][1]; s.setAttribute('viewBox','0 0 '+w+' 132'); s.setAttribute('class','stp'+(w>132?' wide':'')+(['w_juyo','w_kyu'].includes(id)?' hot':'')); s.setAttribute('role','img'); s.setAttribute('aria-label',STAMPS[id][0]);
   u.setAttribute('href','#st-'+id); s.append(u); return s;
 }
@@ -1046,13 +1064,119 @@ const stampsOn = s => Object.entries(MEM.get(K('st')+s)?.st||{}).filter(([id])=>
 const stampRow = (s,c='') => { const a=stampsOn(s); return a.length?h('span',{class:'sts '+c},a.slice(0,STAMP_MAX).map(stampPic)):null; };
 const stampBar = s => h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:12px'},stampRow(s,'big'),btn(stampsOn(s).length?'スタンプを直す':'＋ スタンプを押す',()=>pickStamp(s)));
 function pickStamp(s){
-  const d=$('#dlg'), k=K('st')+s, msg=h('p',{class:'sub',role:'status'}), sets=S.mode==='work'?STAMP_SETS:[...STAMP_SETS.slice(1),STAMP_SETS[0]], bs={};
+  const d=$('#dlg'), k=K('st')+s, msg=h('p',{class:'sub',role:'status'}), last=STAMP_SETS.length-1, sets=S.mode==='work'?[STAMP_SETS[last],...STAMP_SETS.slice(0,last)]:[...STAMP_SETS.slice(1,last),STAMP_SETS[0],STAMP_SETS[last]], bs={};
   const show=t=>{ const on=stampsOn(s); for(const [id,b] of Object.entries(bs)) b.setAttribute('aria-pressed',String(on.includes(id))); msg.textContent=t||(on.length?'押してある物：'+on.map(id=>STAMPS[id][0]).join('、'):'1日に'+STAMP_MAX+'つまで押せます。もう一度押すと消えます。'); };
   const tap=id=>{ const on=stampsOn(s); if(!on.includes(id)&&on.length>=STAMP_MAX){ show('1日に'+STAMP_MAX+'つまでです。先に、どれかをもう一度押して消してください。'); return; }
     update(k,o=>{ o.st??={}; if(on.includes(id)) delete o.st[id]; else o.st[id]=Date.now(); }); show(); render(); };
   d.replaceChildren(h('div',{class:'sthead'},h('div',{class:'row'},h('h2',{style:'margin:0 auto 0 0'},jp(s,false)+'のスタンプ'),btn('閉じる',()=>d.close(),'main')),msg),
-    ...sets.map(([n,pre])=>h('fieldset',{class:'fs'},h('legend',{},n),h('div',{class:'stpick'},Object.keys(STAMPS).filter(id=>id.startsWith(pre)).map(id=>bs[id]=h('button',{type:'button',onclick:()=>tap(id)},stampPic(id),h('span',{'aria-hidden':'true'},STAMPS[id][0])))))));
+    ...sets.map(([n,pre])=>h('fieldset',{class:'fs'},h('legend',{},n),pre==='n_'&&!C.seal?btn('印鑑の名前を登録する',()=>{ d.close(); S.view='settings'; render(); $('#seal').scrollIntoView({block:'center'}); $('#seal').focus(); }):h('div',{class:'stpick'},Object.keys(STAMPS).filter(id=>id.startsWith(pre)).map(id=>bs[id]=h('button',{type:'button',onclick:()=>tap(id)},stampPic(id),h('span',{'aria-hidden':'true'},STAMPS[id][0])))))));
   show(); d.showModal(); d.scrollTop=0;
+}
+
+/* ---------- 写真の置き場所（大きいので、開くときに全部は読まない。鍵は zimg:番号） ---------- */
+const IMG = 'zimg:', HAVE = new Set(); // HAVE：この端末に絵がある写真の番号
+const imgRange = () => IDBKeyRange.bound(IMG,'zimg;',false,true);
+async function imgDo(mode,fn){ // 1回だけつなぎ直して試す
+  const run=()=>new Promise((ok,ng)=>{ const tx=db.transaction('kv',mode), r=fn(tx.objectStore('kv')); tx.oncomplete=()=>ok(r?.result); tx.onerror=tx.onabort=()=>ng(tx.error); });
+  if(!db) db=await openDB(); try{ return await run(); }catch(e){ if(e?.name==='QuotaExceededError') throw e; db=await openDB(); return run(); }
+}
+const getImg = async id => (await imgDo('readonly',s=>s.get(IMG+id)))?.buf;
+const putImg = async (id,buf) => { await imgDo('readwrite',s=>s.put({at:Date.now(),buf},IMG+id)); HAVE.add(id); };
+const picIds = o => Object.keys(o).filter(k=>/:pic:/.test(k)).map(k=>k.split(':')[2]);
+async function sweepImgs(){ // もう使っていない写真の絵を片付ける（入れて1日以内と、「読み込み前に戻す」で要る物は残す）
+  for(const k of await imgDo('readonly',s=>s.getAllKeys(imgRange()))) HAVE.add(k.slice(IMG.length));
+  const use=new Set([...picIds(Object.fromEntries(MEM)),...picIds(MEM.get('meta:undo')?.data||{})]);
+  for(const id of [...HAVE]) if(!use.has(id)){ const v=await imgDo('readonly',s=>s.get(IMG+id)); if(v&&Date.now()-v.at>864e5){ await imgDo('readwrite',s=>s.delete(IMG+id)); HAVE.delete(id); } }
+}
+const urls = new Map();
+async function imgUrl(id){ if(!urls.has(id)){ const b=await getImg(id); if(!b) return ''; if(!urls.has(id)) urls.set(id,URL.createObjectURL(new Blob([b],{type:'image/jpeg'}))); } return urls.get(id); }
+const PIC_MAX = 1440;
+async function shrink(file){ // 長い方を1440に縮めて JPEG にする。撮った場所などの情報は残らない
+  const u=URL.createObjectURL(file), i=new Image();
+  try{ i.src=u; await i.decode(); const r=Math.min(1,PIC_MAX/Math.max(i.naturalWidth,i.naturalHeight)), c=document.createElement('canvas'), w=c.width=Math.max(1,Math.round(i.naturalWidth*r)), hh=c.height=Math.max(1,Math.round(i.naturalHeight*r)), x=c.getContext('2d');
+    x.fillStyle='#fff'; x.fillRect(0,0,w,hh); x.drawImage(i,0,0,w,hh); const b=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.75)); c.width=c.height=0; if(!b) throw 0; return {w,h:hh,buf:await b.arrayBuffer()};
+  }finally{ URL.revokeObjectURL(u); }
+}
+
+/* ---------- メモに付ける手書き・写真 ---------- */
+const memoId = key => key.split(':')[2];
+const atts = key => { const m=key.split(':')[0], id=memoId(key); return [...list(m+':ink:'),...list(m+':pic:')].filter(a=>a.of===id).sort((a,b)=>a.at-b.at||a.key.localeCompare(b.key)); };
+async function addPics(key,files,ensure){
+  const mode=key.split(':')[0]; let ok=0, full=false; files=[...files]; if(!files.length) return; toast('写真を入れています…');
+  for(const f of files){ try{ const p=await shrink(f), id=newId(); await putImg(id,p.buf); ensure(); put(mode+':pic:'+id,{of:memoId(key),at:Date.now(),w:p.w,h:p.h,size:p.buf.byteLength}); ok++; }catch(e){ if(e?.name==='QuotaExceededError'){ full=true; break; } } }
+  render(); toast(full?'空き容量が足りません。'+ok+'枚だけ入れました':ok===files.length?'写真を'+ok+'枚入れました':ok+'枚入れました。'+(files.length-ok)+'枚は読めませんでした');
+}
+function attView(key,ensure){
+  const all=atts(key), pick=h('input',{type:'file',accept:'image/*',multiple:true,hidden:true,onchange:e=>{ const fs=[...e.target.files]; e.target.value=''; addPics(key,fs,ensure); }}), keep=new Set(all.map(a=>memoId(a.key)));
+  for(const [id,u] of urls) if(!keep.has(id)){ URL.revokeObjectURL(u); urls.delete(id); }
+  return h('fieldset',{class:'fs'},h('legend',{},'手書き・写真'),pick,h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:10px'},btn('＋ 手書き',()=>{ ensure(); openInk(K('ink')+newId(),memoId(key)); }),btn('＋ 写真',()=>pick.click())),
+    all.length?h('div',{class:'atts'},all.map((a,i)=>{ const pic=/:pic:/.test(a.key), b=h('button',{type:'button',class:'att','aria-label':(pic?'写真':'手書き')+(i+1)+'を開く',onclick:()=>pic?openPic(a):openInk(a.key,a.of)});
+      if(!pic){ const c=h('canvas',{}); c.width=360; c.height=Math.round(360*a.h/INK_W); inkDraw(c,a.s); b.append(c); }
+      else imgUrl(memoId(a.key)).then(u=>b.append(u?h('img',{src:u,alt:''}):h('span',{class:'sub'},'この端末に写真がありません'))).catch(()=>b.append(h('span',{class:'sub'},'写真を読めませんでした')));
+      return b; })):null);
+}
+function openPic(a){
+  const d=$('#full'), box=h('div',{class:'stage'}); d.onclose=null;
+  imgUrl(memoId(a.key)).then(u=>box.append(u?h('img',{src:u,alt:'写真'}):h('p',{},'この端末には、写真が入っていません。もう1台で「写真も全部」を書き出し、そのファイルを「合わせる」と出ます。'))).catch(()=>box.append(h('p',{},'写真を読めませんでした')));
+  d.replaceChildren(h('div',{class:'tools'},btn('削除',()=>{ d.close(); remove(a.key,'写真'); },'del'),h('span',{style:'flex:1'}),btn('閉じる',()=>d.close(),'main')),box); d.showModal();
+}
+
+/* ---------- 手書き（線の点を残す。横を2000として、縦は紙の形で変わる） ---------- */
+const INK_W = 2000, INKS = [['黒','#1d2530'],['赤','#c0392b'],['青','#1f5fa8']], PENS = [['細い',6],['太い',16]];
+const strokeOf = s => { const n=s.split(',').map(Number); return {c:n[0],w:n[1],p:n.slice(2)}; };
+function inkLine(x,k,{c,w,p}){
+  x.strokeStyle=x.fillStyle=(INKS[c]||INKS[0])[1]; x.lineWidth=Math.max(w*k,.7); x.lineCap=x.lineJoin='round'; x.beginPath();
+  if(p.length<4){ x.arc(p[0]*k,p[1]*k,Math.max(w*k*.7,.6),0,7); x.fill(); return; }
+  x.moveTo(p[0]*k,p[1]*k); for(let i=2;i<p.length-2;i+=2) x.quadraticCurveTo(p[i]*k,p[i+1]*k,(p[i]+p[i+2])/2*k,(p[i+1]+p[i+3])/2*k);
+  x.lineTo(p[p.length-2]*k,p[p.length-1]*k); x.stroke();
+}
+function inkDraw(c,ss){ // 紙はいつも白
+  const x=c.getContext('2d'), k=c.width/INK_W; x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.strokeStyle='#dfe5ec'; x.lineWidth=1; x.beginPath();
+  for(let y=100;y*k<c.height;y+=100){ x.moveTo(0,Math.round(y*k)+.5); x.lineTo(c.width,Math.round(y*k)+.5); } x.stroke(); for(const s of ss) inkLine(x,k,strokeOf(s));
+}
+function nearLine(p,x,y,r){ // 線のどこかが (x,y) から r 以内か
+  if(p.length<4) return Math.hypot(p[0]-x,p[1]-y)<=r;
+  for(let i=0;i<p.length-2;i+=2){ const ax=p[i],ay=p[i+1],bx=p[i+2]-ax,by=p[i+3]-ay,l=bx*bx+by*by,t=l?Math.max(0,Math.min(1,((x-ax)*bx+(y-ay)*by)/l)):0; if(Math.hypot(ax+bx*t-x,ay+by*t-y)<=r) return true; } return false;
+}
+function openInk(key,of){
+  const d=$('#full'), c=h('canvas',{class:'paper','aria-label':'手書きの紙'}), box=h('div',{class:'stage'},c), bar=h('div',{class:'tools'}), say=h('p',{class:'sub say',role:'status'});
+  let rec=MEM.get(key)||{of,at:Date.now(),h:innerHeight>innerWidth?2600:1300,s:[]}, ss=[...rec.s], back=[], col=0, pen=0, rub=false, act=null, gone=false;
+  const save=()=>put(key,{...rec,s:ss}), snap=()=>{ back.push([...ss]); if(back.length>50) back.shift(); };
+  const fit=()=>{ const W=box.clientWidth, H=box.clientHeight, w=Math.min(W,H*INK_W/rec.h), r=Math.min(devicePixelRatio||1,2); c.style.width=w+'px'; c.style.height=w*rec.h/INK_W+'px'; c.width=Math.round(w*r); c.height=Math.round(w*rec.h/INK_W*r); inkDraw(c,ss); };
+  const tool=(t,on,fn,more={})=>h('button',{type:'button',class:'btn'+(on?' main':''),'aria-pressed':String(!!on),onclick:()=>{ fn(); tools(); },...more},t);
+  const tools=()=>bar.replaceChildren(...INKS.map(([n,f],i)=>tool(h('span',{},h('i',{class:'dot',style:'background:'+f}),n),!rub&&col===i,()=>{ col=i; rub=false; })), ...PENS.map(([n],i)=>tool(n,!rub&&pen===i,()=>{ pen=i; rub=false; })),
+    tool('消しゴム',rub,()=>{ rub=!rub; }), btn('1つ戻す',()=>{ if(back.length){ ss=back.pop(); save(); inkDraw(c,ss); tools(); } },'',{disabled:!back.length}), tool('ペンだけで書く',C.pen===true,()=>{ setConf(o=>{o.pen=C.pen!==true},false); say.textContent=''; }), h('span',{style:'flex:1'}),
+    btn('削除',()=>{ gone=true; d.close(); if(MEM.has(key)) remove(key,'手書き'); else render(); },'del'), btn('閉じる',()=>d.close(),'main'));
+  const at=e=>{ const r=c.getBoundingClientRect(); return [Math.round((e.clientX-r.left)/r.width*INK_W),Math.round((e.clientY-r.top)/r.height*rec.h)].map((v,i)=>Math.max(0,Math.min(i?rec.h:INK_W,v))); };
+  const erase=(x,y)=>{ const n=ss.filter(s=>{ const o=strokeOf(s); return !nearLine(o.p,x,y,22+o.w/2); }); if(n.length!==ss.length){ if(!act.cut){ snap(); act.cut=true; } ss=n; inkDraw(c,ss); } };
+  c.onpointerdown=e=>{
+    if(e.button>0) return; e.preventDefault();
+    if(e.pointerType==='pen'&&C.pen===null){ setConf(o=>{o.pen=true},false); say.textContent='手が触れても線が出ないよう、「ペンだけで書く」にしました。'; tools(); }
+    if(e.pointerType==='touch'&&C.pen===true){ say.textContent='指で書くときは「ペンだけで書く」を切ってください。'; return; }
+    if(act){ if(e.pointerType!=='pen'||act.type==='pen') return; inkDraw(c,ss); } // ペンが来たら、先に触れた手の線は捨てる
+    const [x,y]=at(e); act={id:e.pointerId,type:e.pointerType,p:[x,y],rub,cut:false}; try{ c.setPointerCapture(e.pointerId); }catch(_){}
+    if(rub) erase(x,y); else inkLine(c.getContext('2d'),c.width/INK_W,{c:col,w:PENS[pen][1],p:[x,y]});
+  };
+  c.onpointermove=e=>{
+    if(!act||e.pointerId!==act.id) return; const es=e.getCoalescedEvents?.()||[];
+    for(const q of es.length?es:[e]){ const [x,y]=at(q), n=act.p.length, a=act.p[n-2], b=act.p[n-1]; if(act.rub){ const m=Math.max(1,Math.ceil(Math.hypot(x-a,y-b)/15)); for(let i=1;i<=m;i++) erase(a+(x-a)*i/m,b+(y-b)*i/m); act.p=[x,y]; continue; } if(Math.hypot(x-a,y-b)<4) continue;
+      act.p.push(x,y); const g=c.getContext('2d'), k=c.width/INK_W; g.strokeStyle=INKS[col][1]; g.lineWidth=Math.max(PENS[pen][1]*k,.7); g.lineCap='round'; g.beginPath(); g.moveTo(a*k,b*k); g.lineTo(x*k,y*k); g.stroke(); }
+  };
+  const end=keep=>e=>{ if(!act||e.pointerId!==act.id) return; const a=act; act=null; if(a.rub){ if(a.cut) save(); } else if(keep||a.type==='pen'){ snap(); ss=[...ss,[col,PENS[pen][1],...a.p].join(',')]; save(); } inkDraw(c,ss); tools(); };
+  c.onpointerup=end(true); c.onpointercancel=end(false);
+  for(const t of ['touchstart','touchmove']) c.addEventListener(t,e=>e.preventDefault(),{passive:false}); // iPad で画面が動かないように
+  const eye=new ResizeObserver(()=>{ if(d.open) fit(); });
+  d.onclose=()=>{ d.onclose=null; eye.disconnect(); if(!gone&&!ss.length&&MEM.has(key)) put(key,undefined); render(); };
+  tools(); d.replaceChildren(bar,say,box); d.showModal(); fit(); eye.observe(box);
+}
+
+/* ---------- 印鑑（名前は端末の設定にだけ残す） ---------- */
+function sealPic(name){
+  const s=document.createElementNS(NS,'svg'), c=document.createElementNS(NS,'circle'), t=[...name].slice(0,4), n=t.length; s.setAttribute('viewBox','0 0 132 132'); s.setAttribute('class','stp hot'); s.setAttribute('role','img'); s.setAttribute('aria-label','印鑑');
+  for(const [k,v] of Object.entries({cx:66,cy:66,r:58,fill:'none',stroke:'currentColor','stroke-width':6})) c.setAttribute(k,v); s.append(c);
+  const pos=n===1?[[66,66,72]]:n===2?[[66,41,48],[66,91,48]]:n===3?[[66,33,35],[66,67,35],[66,101,35]]:[[88,44,40],[88,90,40],[44,44,40],[44,90,40]];
+  t.forEach((x,i)=>{ const e=document.createElementNS(NS,'text'), [a,b,z]=pos[i]; for(const [k,v] of Object.entries({x:a,y:b+z*.36,'font-size':z,'text-anchor':'middle','font-weight':700,fill:'currentColor','font-family':'Hiragino Mincho ProN,Yu Mincho,BIZ UDPMincho,Noto Serif CJK JP,serif'})) e.setAttribute(k,v); e.textContent=x; s.append(e); });
+  return s;
 }
 
 /* ---------- 検索（開いている側＝仕事かプライベートの記録と、共通の資格勉強だけ） ---------- */
@@ -1133,37 +1257,58 @@ async function unlock(l,pass){
   if(!(l.iter>0&&l.iter<=5000000)) throw 0;
   return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(l.iv)},await passKey(pass,unb64(l.salt),l.iter),unb64(l.body)));
 }
+const PACK = 30e6; // 写真入りのファイルは、写真 約30MBごとに分ける（大きすぎると端末で開けないため）
+const mb = n => n<1e5 ? '0.1MB以下' : '約'+(n/1e6).toFixed(1)+'MB';
+const myPics = () => [...list('work:pic:'),...list('private:pic:')].map(p=>({id:p.key.split(':')[2],size:p.size||0})).filter(p=>HAVE.has(p.id));
 function exportAll(){
-  const d=$('#dlg'), a=h('input',{type:'password',autocomplete:'off'}), b=h('input',{type:'password',autocomplete:'off'}), err=h('p',{class:'sun',role:'alert'}), go=h('button',{class:'btn main'},'鍵をかけて書き出す');
+  const d=$('#dlg'), pics=myPics(), total=pics.reduce((a,p)=>a+p.size,0), a=h('input',{type:'password',autocomplete:'off'}), b=h('input',{type:'password',autocomplete:'off'}), err=h('p',{class:'sun',role:'alert'}), go=h('button',{class:'btn main'},'鍵をかけて書き出す');
+  const WHAT=['文字だけ（手書きも入る）','写真も全部'], what=pics.length?choice('入れる物（写真は'+pics.length+'枚・'+mb(total)+'）',WHAT,WHAT[0]):null;
   const make=async pass=>{
-    const n=new Date(), text=JSON.stringify({app:'techo',format:FORMAT,savedAt:today()+' '+n.toTimeString().slice(0,5),data:snapshot(),deleted:tombs(),settings:C});
-    const out=pass?await lock(text,pass):text, name='手帳バックアップ_'+today()+'_'+p2(n.getHours())+p2(n.getMinutes())+(pass?'_鍵付き':'')+'.json';
-    const file=new File([out],name,{type:'application/json'});
-    d.replaceChildren(h('h2',{},'書き出す準備ができました'), h('p',{},name), pass&&h('p',{class:'sun'},'合言葉を忘れると、このファイルは誰にも開けません。'),
-      h('div',{class:'acts'}, btn('やめる',()=>d.close()), btn('保存する',()=>{ d.close(); saveFile(file,true); },'main')));
+    const packs=[[]]; if(what?.get()===WHAT[1]){ let n=0; for(const p of pics){ if(n&&n+p.size>PACK){ packs.push([]); n=0; } packs.at(-1).push(p.id); n+=p.size; } }
+    const all=packs[0].length>0, many=packs.length>1, n=new Date(), stamp=today()+'_'+p2(n.getHours())+p2(n.getMinutes()), data=snapshot(), deleted=tombs();
+    const step=async i=>{
+      const o={app:'techo',format:FORMAT,savedAt:today()+' '+n.toTimeString().slice(0,5),data,deleted,settings:C}; let lost=0;
+      if(all){ o.images={}; for(const id of packs[i]){ const buf=await getImg(id); if(buf) o.images[id]=b64(new Uint8Array(buf)); else lost++; } }
+      const text=JSON.stringify(o), out=pass?await lock(text,pass):text, name='手帳バックアップ_'+stamp+(all?'_写真入り'+(many?(i+1)+'-'+packs.length:''):'')+(pass?'_鍵付き':'')+'.json', file=new File([out],name,{type:'application/json'});
+      const ask=()=>{ d.replaceChildren(h('h2',{},many?(i+1)+'つ目を保存してください（全部で'+packs.length+'つ）':'書き出す準備ができました'), h('p',{},name+'（'+mb(file.size)+'）'), many&&h('p',{class:'sub'},'写真が多いので、ファイルを分けました。読み込むときは、全部を1つずつ「合わせる」で入れます。'), lost>0&&h('p',{class:'sun'},lost+'枚の写真が読めませんでした。'), pass&&h('p',{class:'sun'},'合言葉を忘れると、このファイルは誰にも開けません。'),
+        h('div',{class:'acts'}, btn('やめる',()=>d.close()), btn('保存する',async()=>{ d.close(); const last=i===packs.length-1;
+          if(!await saveFile(file,last)){ if(many) ask(); return; }
+          if(!last){ d.replaceChildren(h('p',{},(i+2)+'つ目を準備しています…')); d.showModal(); try{ await step(i+1); }catch(x){ d.close(); toast('準備できませんでした。もう一度書き出してください'); } } else if(all){ put('meta:backupPic',today()); render(); } },'main'))); if(!d.open) d.showModal(); };
+      ask();
+    };
+    await step(0);
   };
+  const plain=btn('鍵なしで書き出す',async()=>{ plain.disabled=go.disabled=true; try{ await make(''); }catch(x){ plain.disabled=go.disabled=false; err.textContent='書き出せませんでした。もう一度お試しください。'; } });
   d.replaceChildren(h('form',{onsubmit:async e=>{ e.preventDefault();
       if(a.value.length<PASS_MIN){ err.textContent='合言葉は'+PASS_MIN+'文字以上にしてください。'; return; }
       if(a.value!==b.value){ err.textContent='2つの合言葉が違います。'; return; }
       if(!crypto.subtle){ err.textContent='この開き方では鍵をかけられません。公開した場所から開いてください。'; return; }
-      go.disabled=true; go.textContent='準備しています…'; err.textContent='';
-      try{ await make(a.value); }catch(x){ go.disabled=false; go.textContent='鍵をかけて書き出す'; err.textContent='鍵をかけられませんでした。もう一度お試しください。'; } }},
-    h('h2',{},'バックアップを書き出す'), field('合言葉（'+PASS_MIN+'文字以上）',a), field('合言葉をもう一度',b),
+      plain.disabled=go.disabled=true; go.textContent='準備しています…'; err.textContent='';
+      try{ await make(a.value); }catch(x){ plain.disabled=go.disabled=false; go.textContent='鍵をかけて書き出す'; err.textContent='鍵をかけられませんでした。もう一度お試しください。'; } }},
+    h('h2',{},'バックアップを書き出す'), what, field('合言葉（'+PASS_MIN+'文字以上）',a), field('合言葉をもう一度',b),
     h('label',{class:'check'},h('input',{type:'checkbox',onchange:e=>{ a.type=b.type=e.target.checked?'text':'password'; }}),'文字を見せる'),
     h('p',{class:'sub'},'合言葉は手帳には残りません。忘れると開けないので、別の所に控えてください。'), err,
-    h('div',{class:'acts',style:'flex-wrap:wrap'}, btn('鍵なしで書き出す',()=>make('')), btn('やめる',()=>d.close()), go)));
+    h('div',{class:'acts',style:'flex-wrap:wrap'}, plain, btn('やめる',()=>d.close()), go)));
   d.showModal(); a.focus();
 }
-async function saveFile(file,backup=false){
+async function saveFile(file,backup=false){ // 保存したら true、やめたら false
   let shared=false;
   if(navigator.maxTouchPoints>0 && isIOS && navigator.canShare?.({files:[file]})){
     try{ await navigator.share({files:[file]}); shared=true; }
-    catch(e){ if(e.name==='AbortError'){ toast('書き出しをやめました'); return; } }
+    catch(e){ if(e.name==='AbortError'){ toast('書き出しをやめました'); return false; } }
   }
   if(!shared){
     const u=URL.createObjectURL(file), a=h('a',{href:u,download:file.name}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),60000);
   }
-  if(backup){ put('meta:backup',today()); render(); } toast('書き出しました。保存先にファイルがあるか確認してください');
+  if(backup){ put('meta:backup',today()); render(); } toast('書き出しました。保存先にファイルがあるか確認してください'); return true;
+}
+async function putImages(o){ // ファイルに入っている写真を、この端末に無い分だけ入れる
+  let n=0; const has=new Set(picIds(o.data)); if(!o.images) return 0;
+  for(const [id,s] of Object.entries(o.images)) if(has.has(id)&&!HAVE.has(id)){ const u=unb64(s); if(u[0]!==0xff||u[1]!==0xd8) continue; await putImg(id,u.buffer); n++; }
+  return n;
+}
+function adopt(){ // メモが消えて手書き・写真だけ残ったら、メモを作り直して見えるようにする
+  for(const m of ['work','private']) for(const a of [...list(m+':ink:'),...list(m+':pic:')]) if(!MEM.has(m+':memo:'+a.of)) put(m+':memo:'+a.of,{date:iso(new Date(a.at)),name:'（手書き・写真だけ残ったメモ）',body:''});
 }
 const keepUndo = () => raw('meta:undo',{at:today(),data:snapshot(),deleted:tombs(),settings:C});
 const afterImport = () => { S.note={site:null,study:null}; C=cleanConf(MEM.get('meta:set')); fixTab(); flush(); render(); };
@@ -1189,7 +1334,7 @@ function planMerge(o){ // 何がどう変わるかを先に数える
   }
   return plan;
 }
-function mergeAll(o){ const p=planMerge(o); keepUndo(); for(const [k,v] of p.set) raw(k,v); afterImport(); return p; }
+function mergeAll(o){ const p=planMerge(o); keepUndo(); for(const [k,v] of p.set) raw(k,v); adopt(); afterImport(); return p; }
 function readBackup(o){
   const okDate=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s), obj=v=>!!v&&typeof v==='object'&&!Array.isArray(v), plain=v=>v===null||typeof v!=='object';
   if(o?.app!=='techo'||!obj(o.data)) throw 0;
@@ -1201,6 +1346,8 @@ function readBackup(o){
     if(/:(kb|fix):/.test(k)&&(!['in','out'].includes(v.io)||typeof v.cat!=='string')) throw 0;
     if(/:fix:/.test(k)&&!(int(v.day)&&v.day>=1&&v.day<=31&&ym(v.from)&&(!v.until||ym(v.until)))) throw 0;
     if(/:st:/.test(k)&&!okDate(id)) throw 0;
+    if(/:(pic|ink):/.test(k)&&!(typeof v.of==='string'&&/^[\w-]+$/.test(v.of)&&int(Math.floor(v.at/1e4)))) throw 0;
+    if(/:ink:/.test(k)&&!(Array.isArray(v.s)&&v.h>=500&&v.h<=6000)) throw 0;
     if(/:hp:/.test(k)&&(!okDate(id)||HP.some(([f])=>v[f]!==undefined&&v[f]!==''&&!Number.isFinite(v[f])))) throw 0;
     if(/:bud:/.test(k)&&(!ym(id)||!(v.yen===''||int(v.yen)))) throw 0;
     if(/:cl:/.test(k)&&(typeof v.book!=='string'||!/^[\w-]+$/.test(v.book)||!['収入',...COST].includes(v.kind))) throw 0;
@@ -1210,6 +1357,7 @@ function readBackup(o){
     for(const [n,x] of Object.entries(v)){
       if(n==='_t'){ if(!obj(x)||!Object.values(x).every(Number.isFinite)) throw 0; }
       else if(n==='hours'||n==='skip'){ if(!obj(x)) throw 0; }
+      else if(n==='s'){ if(!/:ink:/.test(k)||!Array.isArray(x)||!x.every(s=>typeof s==='string'&&/^\d,\d{1,3}(,\d{1,4},\d{1,4})+$/.test(s))) throw 0; }
       else if(n==='st'){ if(!/:st:/.test(k)||!obj(x)||!Object.values(x).every(Number.isFinite)) throw 0; }
       else if(n==='top'){ if(!Array.isArray(x)) throw 0; }
       else if(n==='crew'){ if(!Array.isArray(x)||!x.every(c=>obj(c)&&typeof c.name==='string'&&plain(c.n))) throw 0; }
@@ -1217,6 +1365,7 @@ function readBackup(o){
       if(['start','end','due','until','name','kana','org','tel','mail','addr','shop','who','agent','eng','memo','prev'].includes(n)&&typeof x!=='string') throw 0;
     }
   }
+  if(o.images!==undefined&&(!obj(o.images)||!Object.entries(o.images).every(([i,s])=>/^[\w-]+$/.test(i)&&typeof s==='string'))) throw 0;
   if(o.deleted!==undefined&&(!obj(o.deleted)||!Object.entries(o.deleted).every(([k,at])=>isData(k)&&Number.isFinite(at)))) throw 0;
   return o;
 }
@@ -1239,12 +1388,13 @@ function askPass(l){
 }
 function choose(o){
   let p; try{ readBackup(o); p=planMerge(o); }catch(x){ toast(BAD); return; }
+  const pn=Object.keys(o.images||{}).length, withPics=async fn=>{ let n=0, bad=''; if(pn) toast('写真を入れています…'); try{ n=await putImages(o); }catch(e){ bad='。写真は途中までです'+(e?.name==='QuotaExceededError'?'（空き容量が足りません）':''); } toast(fn(pn?'、写真 '+n+'枚を追加'+bad:'')); };
   const d=$('#dlg'), say=p=>'増える '+p.add+'件、変わる '+p.chg+'件、消える '+p.del+'件';
-  d.replaceChildren(h('h2',{},'どう読み込みますか？'), h('p',{},'ファイル：'+(o.savedAt||'日時不明')+' の記録 '+Object.keys(o.data).length+'件（今の手帳は '+Object.keys(snapshot()).length+'件）'),
+  d.replaceChildren(h('h2',{},'どう読み込みますか？'), h('p',{},'ファイル：'+(o.savedAt||'日時不明')+' の記録 '+Object.keys(o.data).length+'件'+(pn?'、写真 '+pn+'枚':'')+'（今の手帳は '+Object.keys(snapshot()).length+'件）'),
     h('div',{class:'stack'},
-      btn('合わせる',()=>{ d.close(); toast('合わせました：'+say(mergeAll(o))); },'main'),
+      btn('合わせる',()=>{ d.close(); withPics(n=>'合わせました：'+say(mergeAll(o))+n); },'main'),
       h('p',{class:'sub',style:'margin:0 0 8px'},'両方の記録を残します。同じ欄を両方で直したときは、新しい方になります。'+say(p)),
-      btn('入れ替える',()=>{ d.close(); replaceAll(o); toast('入れ替えました'); },'del'),
+      btn('入れ替える',()=>{ d.close(); withPics(n=>{ replaceAll(o); return '入れ替えました'+n; }); },'del'),
       h('p',{class:'sub',style:'margin:0 0 8px'},'今の記録と設定を、ファイルの中身に取り替えます。機種変更や、こわれたときに使います。'),
       btn('やめる',()=>d.close())),
     h('p',{class:'sub'},'どちらも、直後なら「読み込み前に戻す」で戻せます。'));
@@ -1255,6 +1405,7 @@ function viewSettings(){
   const seg=(items,cur,fn)=>h('div',{class:'seg'},items.map(([v,n])=>h('button',{type:'button','aria-pressed':String(v===cur),onclick:()=>fn(v)},n)));
   const color=(m,name)=>h('fieldset',{class:'fs'},h('legend',{},name),h('div',{class:'seg themes',style:'margin-bottom:8px'},Object.entries(LOOKS).map(([k,c])=>h('button',{type:'button','aria-pressed':String(C.color[m]===k),onclick:()=>setConf(o=>{o.color[m]=k})},c.name))),h('div',{class:'seg'},Object.entries(COLORS).map(([k,c])=>h('button',{type:'button',class:'sw',style:'background:'+c[1],'aria-pressed':String(C.color[m]===k),onclick:()=>setConf(o=>{o.color[m]=k})},c[0]))));
   const hour=(k,n)=>field(n,h('select',{onchange:e=>setConf(o=>{ o[k]=+e.target.value; if(o.to<o.from) o[k==='from'?'to':'from']=o[k]; })},[...Array(24).keys()].map(x=>h('option',{value:x,selected:C[k]===x},x+':00'))));
+  const seal=()=>{ const pic=h('span',{class:'sts big'},sealPic(C.seal||'印')); return h('div',{class:'row',style:'max-width:360px'},h('input',{type:'text',id:'seal',value:C.seal,maxlength:8,autocomplete:'off','aria-label':'印鑑の名前',oninput:e=>{ if(e.isComposing) return; setConf(o=>{o.seal=e.target.value},false); pic.replaceChildren(sealPic(C.seal||'印')); },onchange:e=>{ setConf(o=>{o.seal=e.target.value},false); e.target.value=C.seal; pic.replaceChildren(sealPic(C.seal||'印')); }}),pic); };
   const check=(k,n)=>h('label',{class:'check'},h('input',{type:'checkbox',checked:C[k],onchange:e=>setConf(o=>{o[k]=e.target.checked})}),n);
   const tabs=(m,name)=>h('section',{},h('h2',{},'画面の並び順と名前（'+name+'）'),C.tabs[m].map((t,i,a)=>h('div',{class:'row tabrow'},
     h('input',{type:'checkbox',checked:t.show,disabled:t.show&&a.filter(x=>x.show).length===1,'aria-label':TABS[t.id].name+'を出す',onchange:e=>{ setConf(o=>{o.tabs[m][i].show=e.target.checked}); }}),
@@ -1270,6 +1421,8 @@ function viewSettings(){
       h('section',{},h('h2',{},'カレンダーに出す物'),check('hol','祝日'),check('rok','六曜（2050年まで）'),check('war','和暦')),
       h('section',{},h('h2',{},'記念日のお知らせ（手帳を開いたとき）'),seg([[0,'出さない'],[3,'3日前'],[7,'7日前'],[14,'14日前'],[30,'30日前']],C.soon,v=>setConf(o=>{o.soon=v})),
         h('label',{class:'check'},h('input',{type:'checkbox',checked:C.soonWork,onchange:e=>setConf(o=>{o.soonWork=e.target.checked})}),'仕事の画面にも出す')),
+      h('section',{},h('h2',{},'印鑑の名前（日付のスタンプに使う）'),seal(),h('p',{class:'sub',style:'margin:6px 0 0'},'4文字までです。名前はこの端末の設定と、バックアップのファイルにだけ入ります。空にすると使えなくなります。')),
+      h('section',{},h('h2',{},'手書き'),h('label',{class:'check'},h('input',{type:'checkbox',checked:C.pen===true,onchange:e=>setConf(o=>{o.pen=e.target.checked})}),'ペンだけで書く（手や指が触れても線を出さない）')),
       tabs('work','仕事'),tabs('private','プライベート'),
       h('section',{},h('p',{class:'sub'},'✓を外した画面は隠れるだけで、記録は消えません。設定は端末ごとです。'),
         btn('設定を最初に戻す',()=>{ const old=C; setConf(o=>{ for(const k of Object.keys(o)) delete o[k]; o.v=3; }); toast('設定を最初に戻しました','元に戻す',()=>{ put('meta:set',old); render(); }); })))];
@@ -1278,7 +1431,8 @@ function viewBackup(){
   const a=backupAge(), undo=MEM.get('meta:undo'), pick=h('input',{type:'file',accept:'.json,application/json',hidden:true,onchange:importFile});
   return [h('div',{class:'bar'},h('h1',{},'バックアップ'),btn('手帳に戻る',()=>{S.view=null;render()})),
     h('div',{class:'narrow'},
-    h('section',{},h('h2',{},'書き出し'),h('p',{},'仕事・プライベート・資格勉強の全部を、1つのファイルに書き出します。合言葉で鍵をかけられます。前回：'+(a===null?'まだ':jp(MEM.get('meta:backup')))),
+    h('section',{},h('h2',{},'書き出し'),h('p',{},'仕事・プライベート・資格勉強の全部を、ファイルに書き出します。合言葉で鍵をかけられます。前回：'+(a===null?'まだ':jp(MEM.get('meta:backup')))),
+      myPics().length>0&&h('p',{},'写真は'+myPics().length+'枚（'+mb(myPics().reduce((a,p)=>a+p.size,0))+'）です。書き出すときに「写真も全部」を選ぶと入ります。写真入りの前回：'+(MEM.get('meta:backupPic')?jp(MEM.get('meta:backupPic')):'まだ')),
       h('p',{class:'sub'},'鍵なしのファイルには、書いた内容がそのまま読める形で入ります。置き場所と渡す相手に注意してください。'),btn('全部を書き出す',exportAll,'main')),
     h('section',{},h('h2',{},'読み込み'),h('p',{},'書き出したファイルを読み込みます。「合わせる」と「入れ替える」を選べます。'),pick,
       h('div',{class:'row'},btn('ファイルを選ぶ',()=>pick.click()),undo&&btn('読み込み前に戻す',()=>{replaceAll(undo);toast('読み込み前の記録に戻しました')}))),
@@ -1301,7 +1455,7 @@ $('#cfg').onclick=()=>{S.view='settings';render();scrollTo(0,0)};
 let shown=today();
 document.addEventListener('visibilitychange',()=>{
   flush();
-  if(!document.hidden&&today()!==shown){ if(S.date===shown) S.date=today(); shown=today(); if(!$('#dlg').open) render(); }
+  if(!document.hidden&&today()!==shown){ if(S.date===shown) S.date=today(); shown=today(); if(!$('#dlg').open&&!$('#full').open) render(); }
 });
 addEventListener('beforeunload',e=>{ if(pending.size&&canSave) e.preventDefault(); });
 (async()=>{
@@ -1310,6 +1464,7 @@ addEventListener('beforeunload',e=>{ if(pending.size&&canSave) e.preventDefault(
   const ui=MEM.get('meta:ui');
   if(ui){ S.mode=ui.mode==='private'?'private':'work'; for(const m of ['work','private']) if(ORDER[m].includes(ui.tab?.[m])) S.tab[m]=ui.tab[m]; }
   C=cleanConf(MEM.get('meta:set')); fixTab();
+  if(canSave) await sweepImgs().catch(()=>{});
   render();
   if(canSave&&isIOS&&!standalone) notice('先に共有ボタンから「ホーム画面に追加」をして、そのアイコンから開いてください。ここに書いた記録は、追加後の手帳に引き継がれないことがあります。');
   document.addEventListener('pointerdown',()=>navigator.storage?.persist?.().catch(()=>{}),{once:true});
