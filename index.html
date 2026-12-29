@@ -189,6 +189,22 @@ body[data-look=tile] .wday.today{background:var(--soft)}
 body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-radius:8px}
 .narrow{max-width:680px}.narrow p{margin:0 0 10px}
 
+/* 表・連絡先・買い物・家計簿・出納帳 */
+.tw{overflow-x:auto}.ages{max-height:60vh;overflow-y:auto;max-width:560px}
+.t{border-collapse:collapse;width:100%}.t th,.t td{border-bottom:1px solid var(--line);padding:8px;text-align:left;overflow-wrap:anywhere}
+.t th{font-size:calc(14px*var(--fs,1));color:var(--sub);white-space:nowrap}.ages th{position:sticky;top:0;background:var(--paper)}
+.t .r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.t .on{background:var(--soft)}.t .sum td{font-weight:700;border-top:2px solid var(--main)}
+.tb{border:0;background:none;min-height:36px;min-width:44px;padding:0;text-align:left;color:var(--main);font-weight:700;white-space:nowrap}
+.cash{min-width:calc(960px*var(--fs,1))}.cash td:nth-child(2){min-width:130px}.cash td:last-child{min-width:150px}.cash .tb{min-height:44px}
+.lk{color:var(--main);display:inline-block;min-height:36px;padding:5px 0}
+.addbuy{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr) minmax(0,2fr) auto;gap:8px;margin-bottom:14px}
+.buy .n{width:calc(90px*var(--fs,1))!important;flex:none!important}.buy .s{flex:0 1 30%!important}
+.hpin{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(130px*var(--fs,1)),1fr));gap:0 12px}
+.kb{display:flex;justify-content:space-between;gap:12px;align-items:center}.kb>span{min-width:0}.kb b{margin:0;white-space:nowrap;font-size:inherit}
+.kb b.sat{color:var(--blue)}.big2{font-size:calc(20px*var(--fs,1));margin:10px 0 0}
+#print{display:none}
+@media (min-width:681px){nav{flex-wrap:wrap}body[data-look] nav{gap:0 22px}}
+
 @media (max-width:900px){
   body[data-look=tile] .wday{margin-bottom:4px}
   .month{grid-template-columns:minmax(0,1fr)}
@@ -208,8 +224,20 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
   .bar h1{width:100%}
   .todo{flex-wrap:wrap}.todo input[type=text]{flex:1 0 calc(100% - 52px)}.todo input[type=date]{margin-left:48px}
   .addtodo{grid-template-columns:minmax(0,1fr) auto}.addtodo input[type=text]{grid-column:1/3}
+  .addbuy{grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}.addbuy input:first-child{grid-column:1/4}.buy .n{margin-left:48px}.buy .s{flex:1 1 0!important}
 }
+@media print{body{background:#fff!important;padding:0;min-height:0}body>*:not(#print){display:none!important}#print{display:block}}
 </style>
+<style id="pcss">@page{size:A4 landscape;margin:9mm}
+.sheet{width:277mm;height:189mm;box-sizing:border-box;overflow:hidden;break-after:page;color:#000;background:#fff;font:9pt/1.25 "BIZ UDPGothic","Hiragino Sans","Yu Gothic",Meiryo,sans-serif}
+.sheet:last-child{break-after:auto}.sheet+.sheet{margin:0}.sheet *{box-sizing:border-box}.sheet p{margin:0}
+.sh{display:flex;justify-content:space-between;height:37mm}.sl h1{font:700 17pt/1.3 "Hiragino Mincho ProN","Yu Mincho","BIZ UDPMincho",serif;letter-spacing:.18em;margin:0 0 4mm;color:#000}
+.sp{display:flex;gap:6mm;align-items:center;font-size:10pt}.sp p{margin:1.5mm 0;white-space:nowrap}
+.sm{width:98mm;padding-top:1mm}.sm p{display:flex;align-items:flex-end;border-bottom:.3mm solid #000;min-height:9mm;margin-bottom:1.5mm}.sm span{width:24mm;flex:none}.sm b{font-weight:400;font-size:10pt;overflow-wrap:anywhere}
+.st{border-collapse:collapse;align-self:flex-start}.st th,.st td{border:.3mm solid #000;width:19mm;height:6mm;font-weight:400;padding:0;text-align:center}.st td{height:20mm}
+.sb{border-collapse:collapse;table-layout:fixed;width:100%;border:.6mm solid #000}.sb th,.sb td{border:.25mm solid #000;padding:0 1mm;overflow:hidden;overflow-wrap:anywhere}
+.sb th{font-weight:400;height:5.5mm;text-align:center}.sb td{height:8.3mm}.sb .r{text-align:right;white-space:nowrap;font-size:8.5pt}.sb .c{text-align:center}.sb .s{font-size:7pt}.sb .xs{font-size:5.5pt;line-height:1.15}
+.sb .tot td{border-top:.6mm solid #000}.pg{text-align:right;font-size:8pt;padding-top:.8mm}</style>
 </head>
 <body data-mode="work">
 <header>
@@ -227,18 +255,20 @@ body[data-look] dialog{--field:var(--desk);border:1px solid var(--line);border-r
 <main></main>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
+<div id="print"></div>
 <noscript>この手帳を使うには、JavaScript（画面を動かす仕組み）を有効にしてください。</noscript>
 
 <script>
 'use strict';
-const VERSION = '第6版（アイコン）';
-const FORMAT = 4;                           // バックアップのファイルの形
+const VERSION = '第7版（連絡先・家計簿・出納帳など）';
+const FORMAT = 5;                           // バックアップのファイルの形
 const BACKUP_DAYS = 7;                      // 何日たったらバックアップを知らせるか
 const TABS = {
   month:{name:'月間カレンダー'}, week:{name:'週間プラン'}, day:{name:'デイリー'},
-  ann:{name:'記念日'}, site:{name:'現場メモ'}, memo:{name:'メモ'}, todo:{name:'ToDo'}, study:{name:'資格勉強（共通）', common:true}
+  ann:{name:'記念日'}, site:{name:'現場メモ'}, memo:{name:'メモ'}, todo:{name:'ToDo'}, study:{name:'資格勉強（共通）', common:true},
+  cash:{name:'金銭出納帳'}, con:{name:'連絡先'}, buy:{name:'買い物'}, kb:{name:'家計簿'}, hp:{name:'健康の記録'}, tool:{name:'早見表（共通）', common:true}
 };
-const ORDER = {work:['site','week','todo','memo','month','day','study'], private:['month','day','ann','todo','memo','week','study']};
+const ORDER = {work:['site','week','todo','memo','month','day','cash','con','study','tool'], private:['month','day','ann','todo','buy','kb','hp','memo','week','con','study','tool']};
 const WD = '日月火水木金土';
 const $ = s => document.querySelector(s);
 
@@ -440,7 +470,7 @@ function mergeRec(a,b){ // 欄ごとに新しい方を採る
 function update(k,fn,base={}){ const o = structuredClone(MEM.get(k)||base); fn(o); put(k,o); }
 function setStatus(t,bad=false){ const s=$('#status'); s.textContent=t; s.className=bad?'bad':''; }
 const list = pre => [...MEM].filter(([k])=>k.startsWith(pre)).map(([k,v])=>({key:k,...v}));
-const isData = k => /^((work|private):(ev|todo|site|day|week|ann|memo)|common:study):[\w-]+$/.test(k);
+const isData = k => /^((work|private):(ev|todo|site|day|week|ann|memo|con)|private:(buy|hp|kb|fix|bud)|work:(cash|cl)|common:study):[\w-]+$/.test(k);
 if(chan) chan.onmessage = e => {
   for(const [k,v] of e.data){ if(k==='meta:ui') continue; v===undefined?MEM.delete(k):MEM.set(k,v); }
   if(!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'') && !$('#dlg').open) render();
@@ -751,6 +781,216 @@ function notes(kind,pre,title,fields){
     h('div',{class:'memo'}, h('div',{class:'list'}, h('input',{type:'search',value:S.find[kind],placeholder:'言葉で探す','aria-label':'記録を探す',oninput:e=>{S.find[kind]=e.target.value;drawList()}}), box), ed)];
 }
 
+/* ---------- 金額・入力の部品 ---------- */
+const comma = n => n===''||n===undefined||n===null ? '' : Number(n).toLocaleString('ja-JP');
+const yen = n => comma(n||0)+'円';
+const readYen = (s,minus=false) => { const t=norm(s).replace(/[,、円¥\\\s]/g,''); return t==='' ? '' : (minus?/^-?\d{1,8}$/:/^\d{1,8}$/).test(t) ? Number(t) : NaN; }; // 空は ''、数でなければ NaN
+const text = (v,more={}) => h('input',{type:'text',autocomplete:'off',value:v??'',...more});
+const money = (v,more={}) => text(comma(v),{inputmode:'numeric',placeholder:'0',...more});
+const dateIn = v => h('input',{type:'date',value:v||''});
+const names = (id,all) => h('datalist',{id},[...new Set(all.filter(Boolean))].map(n=>h('option',{value:n})));
+function choice(label,items,cur,on,off=false){ // 押して選ぶ欄。get() で選んだ物、set() で中身を入れ替え
+  const box=h('div',{class:'seg'}), el=h('fieldset',{class:'fs'},h('legend',{},label),box);
+  const draw=()=>box.replaceChildren(...items.map(x=>h('button',{type:'button','aria-pressed':String(x===cur),onclick:()=>{ cur=off&&cur===x?'':x; draw(); on?.(cur); }},x)));
+  el.get=()=>cur; el.set=(xs,c)=>{ items=xs; cur=c; draw(); }; draw(); return el;
+}
+function formDialog(title,body,save,del){ // save は、だめなときに理由の文を返す
+  const d=$('#dlg'), err=h('p',{class:'sun',role:'alert'});
+  d.replaceChildren(h('form',{novalidate:true,onsubmit:e=>{ e.preventDefault(); const m=save(); if(m){ err.textContent=m; return; } d.close(); render(); }}, h('h2',{},title), ...body, err,
+    h('div',{class:'acts'}, del&&btn('削除',()=>{ d.close(); del(); },'del'), btn('やめる',()=>d.close()), h('button',{class:'btn main'},'保存'))));
+  d.showModal(); d.querySelectorAll('textarea').forEach(grow);
+}
+function removeMany(keys,msg){
+  const old=keys.filter(k=>MEM.has(k)).map(k=>[k,MEM.get(k)]); for(const [k] of old) put(k,undefined); render();
+  toast(msg,'元に戻す',()=>{ for(const [k,v] of old) put(k,v); render(); });
+}
+const monthStep = n => { const d=toD(S.date), s=iso(new Date(d.getFullYear(),d.getMonth()+n,1)), now=today(); setDate(s.slice(0,7)===now.slice(0,7)?now:s); };
+const monthName = s => { const d=toD(s), w=C.war&&wareki(s); return d.getFullYear()+'年'+(w?'（'+w+'）':'')+(d.getMonth()+1)+'月'; };
+
+/* ---------- 連絡先（仕事・プライベート別々） ---------- */
+const CON = [['name','名前'],['kana','ふりがな'],['org','会社・間柄'],['tel','電話'],['mail','メール'],['addr','住所']];
+function editCon(r){
+  const f=Object.fromEntries(CON.map(([k])=>[k,text(r[k],k==='tel'?{inputmode:'tel'}:k==='mail'?{inputmode:'email',autocapitalize:'none'}:{})])), memo=area(r.memo,()=>{});
+  formDialog(r.key?'連絡先を直す':'連絡先を追加',[...CON.map(([k,n])=>field(n,f[k])),field('メモ',memo)],()=>{
+    if(!f.name.value.trim()&&!f.org.value.trim()) return '名前か会社のどちらかを入れてください。';
+    put(r.key||K('con')+newId(),{...Object.fromEntries(CON.map(([k])=>[k,f[k].value.trim()])),memo:memo.value});
+  },r.key&&(()=>remove(r.key,'連絡先')));
+}
+VIEWS.con = () => {
+  const id=S.mode+'con', box=h('div',{class:'anns'}), all=list(K('con')).sort((a,b)=>(a.kana||a.name||a.org||'').localeCompare(b.kana||b.name||b.org||'','ja'));
+  const draw=()=>{ const q=words(S.find[id]||''), hit=all.filter(r=>matches([...CON.map(([k])=>r[k]),norm(r.tel).replace(/\D/g,''),r.memo].join('\n'),q));
+    box.replaceChildren(...(hit.length?hit.map(r=>{ const tel=norm(r.tel).replace(/[^\d+]/g,''), mail=/^[^\s@?&]+@[^\s@?&]+$/.test(r.mail||'')?r.mail:'';
+      return h('div',{class:'ann'}, r.kana&&h('small',{},r.kana), h('b',{},r.name||r.org), r.name&&r.org&&h('small',{},r.org), r.tel&&h('div',{},tel?h('a',{class:'lk',href:'tel:'+tel},r.tel):r.tel), r.mail&&h('div',{},mail?h('a',{class:'lk',href:'mailto:'+mail},mail):r.mail),
+        r.addr&&h('small',{},r.addr), r.memo&&h('small',{},r.memo), h('div',{style:'margin-top:8px'},btn('直す',()=>editCon(r),'',{'aria-label':(r.name||r.org)+'を直す'}))); }):[h('p',{class:'sub'},q.length?'見つかりません':'まだ連絡先はありません')])); };
+  draw();
+  return [h('div',{class:'bar'},h('h1',{},tabName('con')+'（'+(S.mode==='work'?'仕事':'プライベート')+'）'),btn('＋ 連絡先を追加',()=>editCon({}),'main')),
+    h('input',{type:'search',style:'max-width:480px;margin-bottom:14px',value:S.find[id]||'',placeholder:'名前・会社・電話などで探す','aria-label':'連絡先を探す',oninput:e=>{ S.find[id]=e.target.value; draw(); }}), box];
+};
+
+/* ---------- 買い物（プライベート） ---------- */
+VIEWS.buy = () => {
+  const pre='private:buy:', all=list(pre), open=all.filter(x=>!x.done).sort((a,b)=>(a.shop||'').localeCompare(b.shop||'','ja')||a.at-b.at), done=all.filter(x=>x.done).sort((a,b)=>b.doneAt-a.doneAt);
+  const t=text('',{placeholder:'品名','aria-label':'品名'}), n=text('',{placeholder:'数','aria-label':'数'}), s=text(S.shop||'',{placeholder:'店（なくても可）','aria-label':'店',list:'sug-shop'});
+  const set=(x,k)=>e=>update(x.key,o=>{o[k]=e.target.value});
+  const row=x=>h('div',{class:'todo buy','data-key':x.key}, h('input',{type:'checkbox',checked:x.done,'aria-label':x.name+'を買った',onchange:e=>{ update(x.key,o=>{o.done=e.target.checked;o.doneAt=Date.now()}); render(); }}),
+    text(x.name,{class:x.done?'done':'','aria-label':'品名',oninput:set(x,'name')}), text(x.n,{class:'n',placeholder:'数','aria-label':'数',oninput:set(x,'n')}), text(x.shop,{class:'s',placeholder:'店','aria-label':'店',list:'sug-shop',oninput:set(x,'shop')}), btn('×',()=>remove(x.key,'買い物'),'del',{'aria-label':x.name+'を消す'}));
+  return [h('div',{class:'bar'},h('h1',{},tabName('buy')),h('span',{class:'sub'},'残り '+open.length+'件')), names('sug-shop',all.map(x=>x.shop)),
+    h('form',{class:'addbuy',onsubmit:e=>{ e.preventDefault(); if(!t.value.trim()){t.focus();return;} S.shop=s.value.trim(); put(pre+newId(),{name:t.value.trim(),n:n.value.trim(),shop:S.shop,done:false,at:Date.now()}); render(); $('.addbuy input').focus(); }}, t,n,s,h('button',{class:'btn main'},'追加')),
+    h('section',{}, open.length?open.map(row):h('p',{class:'sub'},'買う物はありません')),
+    done.length?h('section',{},h('div',{class:'row',style:'margin-bottom:8px'},h('h2',{style:'margin:0'},'買った物（'+done.length+'件）'),btn('買った物をまとめて消す',()=>removeMany(done.map(x=>x.key),'買った物を'+done.length+'件消しました'))),done.map(row)):''];
+};
+
+/* ---------- 健康の記録（1日1つ） ---------- */
+const HP = [['w','体重（kg）',.1],['hi','血圧 上',1],['lo','血圧 下',1],['pulse','脈拍',1],['steps','歩数',1]];
+VIEWS.hp = () => {
+  const s=S.date, k='private:hp:'+s, o=MEM.get(k)||{}, box=h('div',{class:'tw'}), has=r=>HP.some(([f])=>r[f])||r.feel||r.memo;
+  const save=(f,v)=>{ update(k,x=>{x[f]=v}); draw(); };
+  const draw=()=>{ const ym=s.slice(0,7), rs=list('private:hp:').map(r=>({...r,date:r.key.split(':')[2]})).filter(r=>r.date.slice(0,7)===ym&&has(r)).sort((a,b)=>b.date.localeCompare(a.date));
+    const avg=(f,d)=>{ const v=rs.map(r=>r[f]).filter(Boolean); return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toLocaleString('ja-JP',{maximumFractionDigits:d,minimumFractionDigits:d}):''; };
+    box.replaceChildren(rs.length?h('table',{class:'t'},h('thead',{},h('tr',{},['日','体重','血圧 上／下','脈拍','歩数','体調'].map((x,i)=>h('th',{class:i>0&&i<5?'r':''},x)))),h('tbody',{},
+      rs.map(r=>h('tr',{class:r.date===s?'on':'',onclick:()=>{ setDate(r.date); scrollTo(0,0); }},h('td',{},h('button',{type:'button',class:'tb'},toD(r.date).getDate()+'日（'+WD[toD(r.date).getDay()]+'）')),h('td',{class:'r'},r.w||''),h('td',{class:'r'},r.hi||r.lo?(r.hi||'－')+'／'+(r.lo||'－'):''),h('td',{class:'r'},r.pulse||''),h('td',{class:'r'},comma(r.steps||'')),h('td',{},[r.feel,r.memo].filter(Boolean).join('　')))),
+      h('tr',{class:'sum'},h('td',{},'平均'),h('td',{class:'r'},avg('w',1)),h('td',{class:'r'},avg('hi',0)||avg('lo',0)?(avg('hi',0)||'－')+'／'+(avg('lo',0)||'－'):''),h('td',{class:'r'},avg('pulse',0)),h('td',{class:'r'},avg('steps',0)),h('td',{})))):h('p',{class:'sub'},'この月の記録はまだありません')); };
+  draw();
+  return [dateBar(jp(s),n=>setDate(addDays(s,n)),s===today()),
+    h('div',{class:'hpin'},HP.map(([f,n,step])=>field(n,h('input',{type:'number',min:0,step,inputmode:step<1?'decimal':'numeric',value:o[f]??'',oninput:e=>{ const v=+e.target.value; save(f,v>0?(step<1?Math.round(v*10)/10:Math.round(v)):''); }})))),
+    choice('体調',['よい','ふつう','わるい'],o.feel,v=>save('feel',v),true), field('体調のメモ',area(o.memo,v=>save('memo',v),{rows:2})),
+    h('section',{},h('h2',{},monthName(s)+'の記録'),box)];
+};
+
+/* ---------- 家計簿（プライベート） ---------- */
+const KB_OUT=['食費','日用品','住まい','水道光熱','通信','交通・車','医療','教育','衣服・美容','趣味・娯楽','交際','保険・税','その他'], KB_IN=['給料','賞与','その他の収入'], PAY=['現金','カード','電子マネー・QR','口座振替','その他'];
+function kbParts(r){ // 家計簿と、毎月の決まった支払いで同じ部分
+  const io=choice('収入・支出',['支出','収入'],r.io==='in'?'収入':'支出',v=>cat.set(v==='収入'?KB_IN:KB_OUT,v==='収入'?KB_IN[0]:KB_OUT[0])), cs=r.io==='in'?KB_IN:KB_OUT, cat=choice('分類',cs,r.cat||cs[0]), pay=choice('支払い・受け取りの方法',PAY,r.pay||PAY[0]);
+  const y=money(r.yen), name=text(r.name,{list:'sug-kb'});
+  return {io,cat,pay,y,name, sug:names('sug-kb',list('private:kb:').map(x=>x.name)), get:()=>({io:io.get()==='収入'?'in':'out',cat:cat.get(),pay:pay.get(),yen:readYen(y.value),name:name.value.trim()})};
+}
+const yenErr = v => v===''||!(v>0) ? '金額は、1円から99,999,999円までの数字で入れてください。' : '';
+function editKb(r){
+  const p=kbParts(r), d=dateIn(r.date||S.date), memo=area(r.memo,()=>{},{rows:2});
+  formDialog(r.key?'家計簿の記録を直す':'家計簿に入れる',[field('日付',d),p.io,field('金額（円）',p.y),p.cat,field('店・相手',p.name),p.sug,p.pay,field('メモ',memo)],()=>{
+    const v=p.get(); if(!d.value) return '日付を入れてください。'; if(yenErr(v.yen)) return yenErr(v.yen);
+    put(r.key||'private:kb:'+newId(),{...v,date:d.value,memo:memo.value,at:r.at||Date.now()}); S.date=d.value;
+  },r.key&&(()=>remove(r.key,'家計簿の記録')));
+}
+function editFix(r){
+  const p=kbParts({pay:'口座振替',cat:'住まい',...r}), day=h('select',{},[...Array(31).keys()].map(i=>h('option',{value:i+1,selected:i+1===(r.day||27)},(i+1)+'日'))), from=dateIn((r.from||S.date.slice(0,7))+'-01'), until=dateIn(r.until?r.until+'-01':'');
+  formDialog(r.key?'毎月の決まった支払いを直す':'毎月の決まった支払いを足す',[field('名前（家賃、電気代など）',p.name),p.sug,p.io,field('金額（円）',p.y),p.cat,field('毎月何日（無い月は月末）',day),p.pay,h('div',{class:'row'},field('始まりの月（日は何日でもよい）',from),field('終わりの月（空ならずっと）',until)),h('p',{class:'sub'},'直しても、もう家計簿に入れた月の金額は変わりません。')],()=>{
+    const v=p.get(); if(!v.name) return '名前を入れてください。'; if(yenErr(v.yen)) return yenErr(v.yen); if(!from.value) return '始まりの月を入れてください。';
+    if(until.value&&until.value.slice(0,7)<from.value.slice(0,7)) return '終わりの月は、始まりの月より後にしてください。';
+    put(r.key||'private:fix:'+newId(),{...v,day:+day.value,from:from.value.slice(0,7),until:until.value.slice(0,7)});
+  },r.key&&(()=>remove(r.key,'決まった支払い')));
+}
+const fixKey = (f,ym) => 'private:kb:f-'+f.key.split(':')[2]+'-'+ym; // 同じ月に2回入らないように、決まった鍵にする
+const fixLeft = ym => list('private:fix:').filter(f=>f.from<=ym&&(!f.until||ym<=f.until)&&!MEM.has(fixKey(f,ym))&&!MEM.has('del:'+fixKey(f,ym)));
+const budgetOf = ym => list('private:bud:').map(b=>({ym:b.key.split(':')[2],yen:b.yen})).filter(b=>b.ym<=ym).sort((a,b)=>b.ym.localeCompare(a.ym))[0]?.yen??''; // その月に無ければ前の月と同じ
+VIEWS.kb = () => {
+  const ym=S.date.slice(0,7), rs=list('private:kb:').filter(r=>r.date.slice(0,7)===ym).sort((a,b)=>b.date.localeCompare(a.date)||(b.at||0)-(a.at||0)), sum=f=>rs.filter(f).reduce((a,r)=>a+r.yen,0);
+  const inn=sum(r=>r.io==='in'), out=sum(r=>r.io==='out'), bud=budgetOf(ym), left=fixLeft(ym), fixes=list('private:fix:').sort((a,b)=>a.day-b.day), cats=[...new Set(rs.filter(r=>r.io==='out').map(r=>r.cat))].map(c=>[c,sum(r=>r.io==='out'&&r.cat===c)]).sort((a,b)=>b[1]-a[1]);
+  const over=bud!==''&&out>bud, b=money(bud,{'aria-label':'この月の予算',onchange:e=>{ const v=readYen(e.target.value); if(Number.isNaN(v)){ toast('予算は数字で入れてください'); e.target.value=comma(bud); return; } put('private:bud:'+ym,{yen:v}); render(); }});
+  let last='';
+  return [dateBar(monthName(S.date),monthStep,S.date===today()),
+    h('div',{class:'sums'},h('span',{},'収入 ',h('b',{},yen(inn))),h('span',{},'支出 ',h('b',{},yen(out))),h('span',{},'差引 ',h('b',{class:inn-out<0?'sun':''},yen(inn-out))),bud!==''&&h('span',{},over?'予算オーバー ':'予算の残り ',h('b',{class:over?'sun':''},yen(Math.abs(bud-out))))),
+    h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:14px'},btn('＋ 家計簿に入れる',()=>editKb({}),'main'), left.length>0&&btn('決まった支払いを入れる（'+left.length+'件）',()=>{ const last=new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();
+      for(const f of left) put(fixKey(f,ym),{date:ym+'-'+p2(Math.min(f.day,last)),io:f.io,cat:f.cat,pay:f.pay,yen:f.yen,name:f.name,memo:'',at:Date.now()}); render(); toast('決まった支払いを'+left.length+'件入れました'); })),
+    h('div',{class:'daily'},
+      h('section',{style:'margin:0'},h('h2',{},'この月の記録（'+rs.length+'件）'),rs.length?rs.map(r=>{ const head=r.date!==last&&h('p',{class:'sub',style:'margin:10px 0 4px'},jp(last=r.date,false)); return h('div',{},head,h('button',{type:'button',class:'ev kb',onclick:()=>editKb(r)},h('span',{},r.cat+(r.name?'　'+r.name:''),h('small',{},[r.pay,r.memo].filter(Boolean).join('　'))),h('b',{class:r.io==='in'?'sat':''},(r.io==='in'?'＋':'')+yen(r.yen)))); }):h('p',{class:'sub'},'まだ記録はありません')),
+      h('div',{},h('section',{},h('h2',{},'分類ごとの支出'),cats.length?h('table',{class:'t'},h('tbody',{},cats.map(([c,v])=>h('tr',{},h('td',{},c),h('td',{class:'r'},yen(v)),h('td',{class:'r sub'},Math.round(v/out*100)+'%'))),h('tr',{class:'sum'},h('td',{},'合計'),h('td',{class:'r'},yen(cats.reduce((a,x)=>a+x[1],0))),h('td',{})))):h('p',{class:'sub'},'まだ支出はありません')),
+        h('section',{},h('h2',{},'この月の予算（円）'),b,h('p',{class:'sub',style:'margin:4px 0 0'},'次の月からも同じ予算になります。変えたい月に入れ直します。')),
+        h('section',{},h('h2',{},'毎月の決まった支払い'),fixes.map(f=>h('button',{type:'button',class:'ev kb',onclick:()=>editFix(f)},h('span',{},f.name,h('small',{},'毎月'+f.day+'日　'+f.cat+(f.until?'　'+f.until.replace('-','年')+'月まで':''))),h('b',{},(f.io==='in'?'＋':'')+yen(f.yen)))),btn('＋ 決まった支払いを足す',()=>editFix({})))))];
+};
+
+/* ---------- 工事現場 金銭出納帳（仕事） ---------- */
+const COST = ['材料費','光熱費','厚生費','消耗品','雑費','その他'], CB='work:cash:', CL='work:cl:';
+function books(){ // 帳面の情報だけ消えて明細が残ったときも、見えるようにする
+  const bs=list(CB).map(b=>({...b,id:b.key.slice(CB.length)})), ids=new Set(bs.map(b=>b.id));
+  for(const id of new Set(list(CL).map(r=>r.book))) if(!ids.has(id)) bs.push({id,key:CB+id,name:'',from:'',to:'',open:0});
+  return bs.sort((a,b)=>(b.from||'').localeCompare(a.from||'')||b.id.localeCompare(a.id));
+}
+function cashCalc(b){
+  let bal=b.open||0; const sum=Object.fromEntries(['収入',...COST].map(c=>[c,0]));
+  const rows=list(CL).filter(r=>r.book===b.id).sort((x,y)=>x.date.localeCompare(y.date)||(x.at||0)-(y.at||0)||x.key.localeCompare(y.key)).map(r=>{ sum[r.kind]+=r.yen; bal+=r.kind==='収入'?r.yen:-r.yen; return {...r,bal}; });
+  const out=COST.reduce((a,c)=>a+sum[c],0); return {rows,sum,out,bal,ok:(b.open||0)+sum.収入-out===bal}; // 1行ずつの残高と、合計からの残高を照らす
+}
+function editBook(b){
+  const f={name:text(b.name),agent:text(b.agent),eng:text(b.eng),from:dateIn(b.from),to:dateIn(b.to),open:money(b.open||'')};
+  formDialog(b.key?'帳面の情報を直す':'新しい帳面を作る',[field('工事名',f.name),field('現場代理人',f.agent),field('担当技術者',f.eng),h('div',{class:'row'},field('期間 自',f.from),field('期間 至',f.to)),field('前からの繰越（円、無ければ空）',f.open)],()=>{
+    const open=readYen(f.open.value,true); if(!f.name.value.trim()) return '工事名を入れてください。'; if(Number.isNaN(open)) return '繰越は数字で入れてください。';
+    if(f.from.value&&f.to.value&&f.to.value<f.from.value) return '「至」は「自」より後にしてください。';
+    const id=b.id||newId(), old=MEM.get(CB+id)||{}; put(CB+id,{...old,name:f.name.value.trim(),agent:f.agent.value.trim(),eng:f.eng.value.trim(),from:f.from.value,to:f.to.value,open:open||0,prev:old.prev||b.prev||''}); S.book=id;
+  },b.key&&(()=>{ const ks=list(CL).filter(r=>r.book===b.id).map(r=>r.key), d=$('#dlg');
+    d.replaceChildren(h('h2',{},'この帳面を削除しますか？'),h('p',{},'「'+(b.name||'工事名なし')+'」と、中の記録'+ks.length+'件を消します。'),h('div',{class:'acts'},btn('削除する',()=>{ d.close(); S.book=null; removeMany([b.key,...ks],'帳面を削除しました'); },'del'),btn('やめる',()=>d.close()))); d.showModal(); }));
+}
+function editCash(b,r){
+  const d=dateIn(r.date||today()), kind=choice('収入・支出の分類',['収入',...COST],r.kind||COST[0]), y=money(r.yen), who=text(r.who,{maxlength:40,list:'sug-who'}), memo=text(r.memo,{maxlength:60});
+  formDialog(r.key?'出納帳の記録を直す':'出納帳に入れる',[field('月日',d),field('相手先',who),names('sug-who',list(CL).map(x=>x.who)),kind,field('金額（円）',y),field('備考（品名）',memo),h('p',{class:'sub'},'1枚の領収書に分類が2つ以上あるときは、分けて入れます。')],()=>{
+    const v=readYen(y.value); if(!d.value) return '月日を入れてください。'; if(yenErr(v)) return yenErr(v);
+    put(r.key||CL+newId(),{book:b.id,date:d.value,who:who.value.trim(),kind:kind.get(),yen:v,memo:memo.value.trim(),at:r.at||Date.now()});
+  },r.key&&(()=>remove(r.key,'出納帳の記録')));
+}
+const cashCells = (kind,v) => ['収入',...COST].map(c=>c===kind?comma(v):'');
+function cashSheets(b){ // 様式どおりの A4 横。1枚16行で、最後の行は合計か次ページへ
+  const c=cashCalc(b), wd=s=>{ if(!s) return '　　　年　　月　　日'; const [,m,d]=s.split('-').map(Number); return wareki(s)+m+'月'+d+'日'; }, pages=[]; let i=0, bal=b.open||0; const run=Object.fromEntries(['収入',...COST].map(k=>[k,0]));
+  const size=t=>(t||'').length>32?'xs':(t||'').length>14?'s':'', tr=(cls,date,who,cells,bl,memo)=>h('tr',{class:cls},h('td',{class:'c'},date),h('td',{class:size(who)},who),cells.map(x=>h('td',{class:'r'},x)),h('td',{class:'r'},bl),h('td',{class:size(memo)},memo)), totals=()=>['収入',...COST].map(k=>comma(run[k]));
+  do{
+    const rows=[]; if(pages.length) rows.push(tr('','','前ページから',totals(),comma(bal),'')); else if(b.open||b.prev) rows.push(tr('','','前からの繰越',cashCells(),comma(bal),''));
+    while(rows.length<15&&i<c.rows.length){ const r=c.rows[i++]; run[r.kind]+=r.yen; bal=r.bal; rows.push(tr('',+r.date.slice(5,7)+'/'+ +r.date.slice(8),r.who,cashCells(r.kind,r.yen),comma(r.bal),r.memo)); }
+    while(rows.length<15) rows.push(tr('','','',cashCells(),'',''));
+    rows.push(tr('tot','',i<c.rows.length?'次ページへ':'合計',totals(),comma(bal),'')); pages.push(rows);
+  }while(i<c.rows.length);
+  return pages.map((rows,n)=>h('section',{class:'sheet'},h('div',{class:'sh'},
+      h('div',{class:'sl'},h('h1',{},'工事現場金銭出納帳'),h('div',{class:'sp'},h('span',{},'期間'),h('div',{},h('p',{},'自　'+wd(b.from)),h('p',{},'至　'+wd(b.to))))),
+      h('div',{class:'sm'},[['工 事 名',b.name],['現場代理人',b.agent],['担当技術者',b.eng]].map(([k,v])=>h('p',{},h('span',{},k),h('b',{},v||'')))),
+      h('table',{class:'st'},h('tbody',{},h('tr',{},['確 認','確 認','担 当'].map(x=>h('th',{},x))),h('tr',{},[1,2,3].map(()=>h('td',{})))))),
+    h('table',{class:'sb'},h('colgroup',{},[6,16,8,...COST.map(()=>7.35),8.9,17].map(w=>h('col',{style:'width:'+w+'%'}))),
+      h('thead',{},h('tr',{},h('th',{rowspan:2},'月 日'),h('th',{rowspan:2},'相　手　先'),h('th',{rowspan:2},'収　入'),h('th',{colspan:6},'支　　　　　出'),h('th',{rowspan:2},'差引残高'),h('th',{rowspan:2},'備　考',h('br'),'（品　名）')),h('tr',{},COST.map(x=>h('th',{},x)))),h('tbody',{},rows)),
+    h('p',{class:'pg'},(n+1)+'／'+pages.length+'ページ')));
+}
+const fileName = (b,ext) => '金銭出納帳_'+(b.name||'工事名なし').replace(/[\\/:*?"<>|\s]/g,'_').slice(0,40)+'_'+(b.from||today())+'.'+ext;
+function cashPrint(b){ $('#print').replaceChildren(...cashSheets(b)); window.print(); }
+function cashHtml(b){ // 印刷のボタンが動かない端末のために、同じ紙面を1つのファイルにする
+  const box=h('div',{},cashSheets(b)); return '<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=1120"><title>工事現場金銭出納帳</title><style>'+$('#pcss').textContent+'</style><body>'+box.innerHTML+'</body></html>';
+}
+function cashCsv(b){
+  const c=cashCalc(b), q=v=>{ let t=String(v??''); if(typeof v!=='number'&&/^[=+\-@\t]/.test(t)) t="'"+t; return /[",\r\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t; }, cells=(k,v)=>['収入',...COST].map(x=>x===k?v:''), d=s=>(s||'').replaceAll('-','/');
+  const rows=[['工事現場金銭出納帳'],['工事名',b.name],['現場代理人',b.agent],['担当技術者',b.eng],['期間 自',d(b.from),'至',d(b.to)],[],['月日','相手先','収入',...COST,'差引残高','備考（品名）'],['','前からの繰越',...cells(),b.open||0,''],
+    ...c.rows.map(r=>[d(r.date),r.who,...cells(r.kind,r.yen),r.bal,r.memo]),['','合計',c.sum.収入,...COST.map(k=>c.sum[k]),c.bal,'']];
+  return '\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n')+'\r\n';
+}
+VIEWS.cash = () => {
+  const bs=books(), b=bs.find(x=>x.id===S.book)||bs[0], bar=h('div',{class:'bar'},h('h1',{},tabName('cash')),btn('＋ 新しい帳面',()=>editBook({from:today().slice(0,8)+'01'}),b?'':'main'));
+  if(!b) return [bar,h('p',{class:'sub'},'まだ帳面はありません。工事と期間ごとに1冊作ります。')];
+  const c=cashCalc(b), p=b.prev&&bs.find(x=>x.id===b.prev), pb=p?cashCalc(p).bal:null, outside=c.rows.filter(r=>(b.from&&r.date<b.from)||(b.to&&r.date>b.to)).length, minus=c.rows.find(r=>r.bal<0);
+  const diff=h('span',{}), showDiff=v=>{ diff.className=v===''||v===c.bal?'':'sun'; diff.textContent=v===''?'数えた金額を入れると、残高と比べます。':v===c.bal?'残高と合っています。':'残高より '+yen(Math.abs(v-c.bal))+(v>c.bal?' 多い':' 少ない')+'です。'; }; showDiff(b.hand??'');
+  const warn=[!c.ok&&'計算が合いません。直す前にバックアップを書き出し、知らせてください。',minus&&(+minus.date.slice(5,7))+'月'+(+minus.date.slice(8))+'日に残高がマイナスになっています。収入の入れ忘れがないか見てください。',outside&&'期間の外の日付が'+outside+'件あります。',pb!==null&&pb!==(b.open||0)&&'前の帳面の残高（'+yen(pb)+'）と、この帳面の繰越（'+yen(b.open||0)+'）が違います。'].filter(Boolean);
+  const file=(t,ext,type)=>saveFile(new File([t],fileName(b,ext),{type}));
+  return [bar, h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:12px'},h('select',{style:'flex:1 1 260px','aria-label':'帳面を選ぶ',onchange:e=>{ S.book=e.target.value; render(); }},bs.map(x=>h('option',{value:x.id,selected:x.id===b.id},(x.name||'（工事名なし）')+'　'+[x.from,x.to].map(s=>s?s.replaceAll('-','/'):'').join('～')))),btn('帳面の情報を直す',()=>editBook(b))),
+    h('div',{class:'sums'},h('span',{},'繰越 ',h('b',{},yen(b.open))),h('span',{},'収入 ',h('b',{},yen(c.sum.収入))),h('span',{},'支出 ',h('b',{},yen(c.out))),h('span',{},'残高 ',h('b',{class:c.bal<0?'sun':''},yen(c.bal))),c.ok&&h('span',{class:'sub'},'検算：合っています')),
+    ...warn.map(t=>h('p',{class:'sun',role:'alert',style:'margin:0 0 8px'},t)),
+    h('div',{class:'row',style:'flex-wrap:wrap;margin-bottom:12px'},btn('＋ 出納帳に入れる',()=>editCash(b,{}),'main'),btn('印刷',()=>cashPrint(b)),btn('印刷用のファイル',()=>file(cashHtml(b),'html','text/html')),btn('Excel用（CSV）',()=>file(cashCsv(b),'csv','text/csv')),
+      btn('次の期間へ繰り越す',()=>editBook({name:b.name,agent:b.agent,eng:b.eng,from:b.to?addDays(b.to,1):'',open:c.bal,prev:b.id}))),
+    h('div',{class:'tw'},h('table',{class:'t cash'},h('thead',{},h('tr',{},['月日','相手先','収入',...COST,'差引残高','備考（品名）'].map((x,i)=>h('th',{class:i>1&&i<10?'r':''},x)))),h('tbody',{},
+      h('tr',{class:'sub'},h('td',{}),h('td',{},'前からの繰越'),cashCells().map(()=>h('td',{})),h('td',{class:'r'},comma(b.open||0)),h('td',{})),
+      c.rows.map(r=>h('tr',{onclick:()=>editCash(b,r)},h('td',{},h('button',{type:'button',class:'tb','aria-label':jp(r.date)+'の記録を直す'},+r.date.slice(5,7)+'/'+ +r.date.slice(8))),h('td',{},r.who),cashCells(r.kind,r.yen).map(x=>h('td',{class:'r'},x)),h('td',{class:'r'+(r.bal<0?' sun':'')},comma(r.bal)),h('td',{},r.memo))),
+      h('tr',{class:'sum'},h('td',{}),h('td',{},'合計'),['収入',...COST].map(k=>h('td',{class:'r'},comma(c.sum[k]))),h('td',{class:'r'},comma(c.bal)),h('td',{}))))),
+    h('section',{style:'max-width:480px;margin-top:22px'},h('h2',{},'手元の現金を確かめる（印刷には出ません）'),money(b.hand,{'aria-label':'手元の現金',oninput:e=>{ const v=readYen(e.target.value); if(Number.isNaN(v)){ diff.className='sun'; diff.textContent='数字で入れてください。'; return; } update(b.key,o=>{o.hand=v}); showDiff(v); }}),h('p',{style:'margin:6px 0 0'},diff))];
+};
+
+/* ---------- 早見表（年齢・西暦と和暦） ---------- */
+const eraYear = y => { const a=wareki(y+'-01-01'), b=wareki(y+'-12-31'); return !a||a===b ? b : a+'／'+b; };
+const ageOn = (birth,on) => +on.slice(0,4)-+birth.slice(0,4)-(on.slice(5)<birth.slice(5)?1:0);
+VIEWS.tool = () => {
+  const now=today(), base=S.year||+now.slice(0,4), a=h('p',{class:'big2',role:'status'}), w=h('p',{class:'big2',role:'status'}), bd=dateIn(S.birth||''), er=h('select',{},ERAS.map(([,n])=>h('option',{value:n},n))), en=h('input',{type:'number',min:1,max:99,inputmode:'numeric',value:''});
+  const age=()=>{ S.birth=bd.value; a.textContent=!bd.value?'':bd.value>now?'今日より後の日付です。':'今日で '+ageOn(bd.value,now)+'歳（'+wareki(bd.value)+'生まれ・'+'申酉戌亥子丑寅卯辰巳午未'[+bd.value.slice(0,4)%12]+'年）'; };
+  const conv=()=>{ const i=ERAS.findIndex(e=>e[1]===er.value), st=+ERAS[i][0].slice(0,4), max=i?+ERAS[i-1][0].slice(0,4)-st+1:99, n=Number(en.value); w.textContent=en.value===''?'':Number.isInteger(n)&&n>=1&&n<=max?er.value+(n===1?'元':n)+'年 ＝ 西暦'+(st+n-1)+'年':er.value+'は'+max+'年までです。'; };
+  bd.onchange=age; er.onchange=en.oninput=conv; age();
+  const setY=y=>{ if(y>=1900&&y<=2099){ S.year=y; render(); } };
+  return [h('div',{class:'bar'},h('h1',{},tabName('tool'))),
+    h('div',{class:'daily'},h('section',{style:'margin:0'},h('h2',{},'生年月日から年齢'),bd,a),h('section',{style:'margin:0'},h('h2',{},'和暦から西暦'),h('div',{class:'row'},er,en,'年'),w)),
+    h('section',{},h('div',{class:'bar'},h('h2',{style:'margin:0 auto 0 0'},'年齢早見表：'+base+'年（'+eraYear(base)+'）'),btn('◀',()=>setY(base-1),'',{'aria-label':'前の年'}),btn('今年',()=>setY(+now.slice(0,4)),base===+now.slice(0,4)?'main':''),btn('▶',()=>setY(base+1),'',{'aria-label':'次の年'})),
+      h('p',{class:'sub'},'年齢は、この年の誕生日が来た後の年です。誕生日の前なら、1つ引きます。'),
+      h('div',{class:'tw ages'},h('table',{class:'t'},h('thead',{},h('tr',{},['生まれ年','和暦','干支','年齢'].map(x=>h('th',{},x)))),h('tbody',{},[...Array(Math.min(111,base-1899)).keys()].map(i=>{ const y=base-i; return h('tr',{class:i%10===0?'on':''},h('td',{},y+'年'),h('td',{},eraYear(y)),h('td',{},'申酉戌亥子丑寅卯辰巳午未'[y%12]),h('td',{class:'r'},i+'歳')); })))))];
+};
+
 /* ---------- 検索（開いている側＝仕事かプライベートの記録と、共通の資格勉強だけ） ---------- */
 const norm = s => String(s??'').normalize('NFKC').toLowerCase(); // 全角と半角、大文字と小文字を同じに扱う
 const words = q => norm(q).split(/\s+/).filter(Boolean);
@@ -775,6 +1015,17 @@ function searchAll(ws){
   note('memo',S.mode+'memo',K('memo'),tabName('memo'),['body']);
   if(S.mode==='work') note('site','site','work:site:',tabName('site'),['wx','crew','work','talk','mat']);
   note('study','study','common:study:',tabName('study'),['miss','next']);
+  const amount=r=>[yen(r.yen),String(r.yen)];
+  for(const r of list(K('con'))) add('con','連絡先','',r.name||r.org,[r.kana,r.name&&r.org,r.tel,norm(r.tel).replace(/\D/g,''),r.mail,r.addr,r.memo],()=>{ go('con'); editCon(r); });
+  if(S.mode==='private'){
+    for(const r of list('private:buy:')) add('buy','買い物','',r.name,[r.n,r.shop,r.done&&'買った'],()=>{ go('buy'); const x=document.querySelector('[data-key="'+r.key+'"]'); if(x){ x.classList.add('hit'); x.scrollIntoView({block:'center'}); } });
+    for(const r of list('private:kb:')) add('kb','家計簿',r.date,r.name||r.cat,[r.cat,...amount(r),r.pay,r.memo],()=>{ S.date=r.date; go('kb'); editKb(r); });
+    for(const r of list('private:fix:')) add('kb','決まった支払い','',r.name,[r.cat,...amount(r),r.pay],()=>{ go('kb'); editFix(r); });
+    for(const r of list('private:hp:')){ const s=r.key.split(':')[2]; add('hp','健康の記録',s,'',[r.feel,r.memo],()=>{ S.date=s; go('hp'); }); }
+  }else for(const b of books()){
+    add('cash','金銭出納帳',b.from||'',b.name,[b.agent,b.eng],()=>{ S.book=b.id; go('cash'); });
+    for(const r of list(CL)) if(r.book===b.id) add('cash','出納帳の記録',r.date,r.who||r.kind,[r.kind,...amount(r),r.memo,b.name],()=>{ S.book=b.id; go('cash'); editCash(b,r); });
+  }
   return out;
 }
 function viewSearch(){
@@ -824,7 +1075,7 @@ function exportAll(){
     const out=pass?await lock(text,pass):text, name='手帳バックアップ_'+today()+'_'+p2(n.getHours())+p2(n.getMinutes())+(pass?'_鍵付き':'')+'.json';
     const file=new File([out],name,{type:'application/json'});
     d.replaceChildren(h('h2',{},'書き出す準備ができました'), h('p',{},name), pass&&h('p',{class:'sun'},'合言葉を忘れると、このファイルは誰にも開けません。'),
-      h('div',{class:'acts'}, btn('やめる',()=>d.close()), btn('保存する',()=>{ d.close(); saveFile(file); },'main')));
+      h('div',{class:'acts'}, btn('やめる',()=>d.close()), btn('保存する',()=>{ d.close(); saveFile(file,true); },'main')));
   };
   d.replaceChildren(h('form',{onsubmit:async e=>{ e.preventDefault();
       if(a.value.length<PASS_MIN){ err.textContent='合言葉は'+PASS_MIN+'文字以上にしてください。'; return; }
@@ -838,7 +1089,7 @@ function exportAll(){
     h('div',{class:'acts',style:'flex-wrap:wrap'}, btn('鍵なしで書き出す',()=>make('')), btn('やめる',()=>d.close()), go)));
   d.showModal(); a.focus();
 }
-async function saveFile(file){
+async function saveFile(file,backup=false){
   let shared=false;
   if(navigator.maxTouchPoints>0 && isIOS && navigator.canShare?.({files:[file]})){
     try{ await navigator.share({files:[file]}); shared=true; }
@@ -847,7 +1098,7 @@ async function saveFile(file){
   if(!shared){
     const u=URL.createObjectURL(file), a=h('a',{href:u,download:file.name}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),60000);
   }
-  put('meta:backup',today()); render(); toast('書き出しました。保存先にファイルがあるか確認してください');
+  if(backup){ put('meta:backup',today()); render(); } toast('書き出しました。保存先にファイルがあるか確認してください');
 }
 const keepUndo = () => raw('meta:undo',{at:today(),data:snapshot(),deleted:tombs(),settings:C});
 const afterImport = () => { S.note={site:null,study:null}; C=cleanConf(MEM.get('meta:set')); fixTab(); flush(); render(); };
@@ -879,7 +1130,15 @@ function readBackup(o){
   if(o?.app!=='techo'||!obj(o.data)) throw 0;
   for(const [k,v] of Object.entries(o.data)){
     if(!isData(k)||!obj(v)) throw 0;
-    if(/:(ev|site|study|memo):/.test(k)&&!okDate(v.date)) throw 0;
+    if(/:(ev|site|study|memo|kb|cl):/.test(k)&&!okDate(v.date)) throw 0;
+    const int=x=>Number.isInteger(x)&&Math.abs(x)<1e9, ym=x=>typeof x==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(x), id=k.split(':')[2];
+    if(/:(kb|fix|cl):/.test(k)&&!(int(v.yen)&&v.yen>=0)) throw 0;
+    if(/:(kb|fix):/.test(k)&&(!['in','out'].includes(v.io)||typeof v.cat!=='string')) throw 0;
+    if(/:fix:/.test(k)&&!(int(v.day)&&v.day>=1&&v.day<=31&&ym(v.from)&&(!v.until||ym(v.until)))) throw 0;
+    if(/:hp:/.test(k)&&(!okDate(id)||HP.some(([f])=>v[f]!==undefined&&v[f]!==''&&!Number.isFinite(v[f])))) throw 0;
+    if(/:bud:/.test(k)&&(!ym(id)||!(v.yen===''||int(v.yen)))) throw 0;
+    if(/:cl:/.test(k)&&(typeof v.book!=='string'||!/^[\w-]+$/.test(v.book)||!['収入',...COST].includes(v.kind))) throw 0;
+    if(/:cash:/.test(k)&&(![v.from,v.to].every(x=>!x||okDate(x))||!(v.open===undefined||int(v.open))||!(v.hand===undefined||v.hand===''||int(v.hand)))) throw 0;
     if(/:ann:/.test(k)&&(!/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v.md)||typeof v.name!=='string'||!Object.hasOwn(KINDS,v.kind||'')||!(v.y===''||v.y===undefined||Number.isInteger(v.y)))) throw 0;
     if(v.rep&&!Object.hasOwn(REP,v.rep)) throw 0;
     for(const [n,x] of Object.entries(v)){
@@ -888,7 +1147,7 @@ function readBackup(o){
       else if(n==='top'){ if(!Array.isArray(x)) throw 0; }
       else if(n==='crew'){ if(!Array.isArray(x)||!x.every(c=>obj(c)&&typeof c.name==='string'&&plain(c.n))) throw 0; }
       else if(!plain(x)) throw 0;
-      if(['start','end','due','until','name'].includes(n)&&typeof x!=='string') throw 0;
+      if(['start','end','due','until','name','kana','org','tel','mail','addr','shop','who','agent','eng','memo','prev'].includes(n)&&typeof x!=='string') throw 0;
     }
   }
   if(o.deleted!==undefined&&(!obj(o.deleted)||!Object.entries(o.deleted).every(([k,at])=>isData(k)&&Number.isFinite(at)))) throw 0;
